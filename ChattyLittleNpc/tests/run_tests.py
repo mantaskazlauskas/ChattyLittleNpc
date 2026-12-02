@@ -75,6 +75,8 @@ def make_lua():
 
         -- WoW API stubs
         function GetTime() return 0 end
+        -- A Retail client by default; tests that need another client override it
+        function GetBuildInfo() return "12.1.7", "71240", "Dec 1 2026", 120107 end
         function UnitName() return "TestPlayer" end
         function UnitClass() return "Warrior" end
         function UnitRace() return "Human" end
@@ -5657,6 +5659,75 @@ class TestCollectorModule(unittest.TestCase):
         self.load_module()
         lua_call(self.lua, "ChattyLittleNpc.Collector:Active():EnsureNpcInfoInitialized(42).name = 'Recorded'")
         self.assertEqual(self.value("ChattyLittleNpc_NpcInfoDB.enUS[42].name"), "Recorded")
+
+    # -- expansion stamp ---------------------------------------------------
+
+    def load_on_client(self, toc_version, season=0, main_addon_set_version=True, season_enum=True):
+        """Load the module as if running on the client with this ## Interface number and season.
+        main_addon_set_version=False leaves CLN.gameVersion unset, so the module has to ask
+        GetBuildInfo() itself; season_enum=False models a client without Enum.SeasonID."""
+        game_version = toc_version if main_addon_set_version else "nil"
+        enum = "{ NoSeason = 0, SeasonOfDiscovery = 2, Hardcore = 3 }" if season_enum else "nil"
+        lua_call(self.lua, f"""
+            NpcInfoDB = nil UnitInfoDB = nil
+            ChattyLittleNpc.gameVersion = {game_version}
+            function GetBuildInfo() return "x", "1", "date", {toc_version} end
+            Enum = Enum or {{}}
+            Enum.SeasonID = {enum}
+            C_Seasons = {{ GetActiveSeason = function() return {season} end }}
+        """)
+        self.load_module()
+        lua_call(self.lua, """
+            local T = ChattyLittleNpc.Collector:Active()
+            T:EnsureNpcInfoInitialized(42)
+            T:EnsureNpcInfoInitialized(0)
+            T:EnsureUnitInfoInitialized(9)
+        """)
+
+    def stamps(self):
+        return (self.value("ChattyLittleNpc_NpcInfoDB.enUS[42].expansion"),
+                self.value("ChattyLittleNpc_UnitInfoDB.enUS[9].expansion"))
+
+    def test_classic_era_and_forever_clients_stamp_expansion_1(self):
+        for toc in (11509, 16001):
+            with self.subTest(toc=toc):
+                self.setUp()
+                self.load_on_client(toc)
+                self.assertEqual(self.stamps(), (1, 1))
+
+    def test_hardcore_realms_still_stamp(self):
+        self.load_on_client(11509, season=3)
+        self.assertEqual(self.stamps(), (1, 1))
+
+    def test_reads_the_client_version_itself_when_the_main_addon_has_not(self):
+        self.load_on_client(11509, main_addon_set_version=False)
+        self.assertEqual(self.stamps(), (1, 1))
+
+    def test_season_of_discovery_does_not_stamp(self):
+        for season_enum in (True, False):
+            with self.subTest(season_enum=season_enum):
+                self.setUp()
+                self.load_on_client(11509, season=2, season_enum=season_enum)
+                self.assertEqual(self.stamps(), (None, None))
+
+    def test_later_clients_do_not_stamp(self):
+        for toc in (20506, 50504, 120107):
+            with self.subTest(toc=toc):
+                self.setUp()
+                self.load_on_client(toc)
+                self.assertEqual(self.stamps(), (None, None))
+
+    def test_narrator_npc_0_is_never_stamped(self):
+        self.load_on_client(16001)
+        self.assertIsNone(self.value("ChattyLittleNpc_NpcInfoDB.enUS[0].expansion"))
+
+    def test_quest_entries_are_stamped_when_text_is_stored(self):
+        self.load_on_client(16001)
+        lua_call(self.lua, """
+            ChattyLittleNpc.Utils.CleanTextV2 = ChattyLittleNpc.Utils.CleanTextV2 or function(_, t) return t end
+            ChattyLittleNpc.Collector:Active():StoreQuestInfo(42, 78, "QUEST_DETAIL", "Kill ten boars.")
+        """)
+        self.assertEqual(self.value("ChattyLittleNpc_NpcInfoDB.enUS[42].quests[78].expansion"), 1)
 
     # -- loader ------------------------------------------------------------
 
