@@ -10,6 +10,43 @@ local CLN = _G.ChattyLittleNpc
 local NpcDialogTracker = {}
 CLN.NpcDialogTracker = NpcDialogTracker
 
+-- Expansions ids as used by the data app: 1 = Classic (WoW Forever is filed as Classic too).
+local EXPANSION_CLASSIC = 1
+-- Enum.SeasonID.SeasonOfDiscovery, for clients that don't define the enum.
+local SEASON_OF_DISCOVERY = 2
+
+local clientExpansion -- cached by ClientExpansion(); false = unknown
+
+--- The expansion every NPC and quest seen in this client is known to belong to,
+--- or nil when the client can't tell. Only a 1.x client (Classic Era, WoW
+--- Forever) proves it: those can only contain vanilla content. Season of
+--- Discovery also runs 1.x but adds new NPCs and quests, so it doesn't count.
+--- Later clients have no API saying when something was added.
+---@return integer|nil
+function NpcDialogTracker:ClientExpansion()
+    if clientExpansion == nil then
+        clientExpansion = false
+        local tocVersion = CLN.gameVersion or select(4, GetBuildInfo())
+        if tocVersion and tocVersion < 20000 then
+            local season = C_Seasons and C_Seasons.GetActiveSeason and C_Seasons.GetActiveSeason()
+            local sod = (Enum and Enum.SeasonID and Enum.SeasonID.SeasonOfDiscovery) or SEASON_OF_DISCOVERY
+            if season ~= sod then
+                clientExpansion = EXPANSION_CLASSIC
+            end
+        end
+    end
+    return clientExpansion or nil
+end
+
+--- Stamps an NPC, unit or quest entry with this client's expansion, when known.
+--- Never clears a value: an entry also seen in a later client keeps its stamp.
+local function stampExpansion(entry)
+    local expansion = NpcDialogTracker:ClientExpansion()
+    if expansion then
+        entry.expansion = expansion
+    end
+end
+
 --- This client's entry for an NPC (ChattyLittleNpc_NpcInfoDB[locale][npcID],
 --- see Core/CollectedData.lua), created with empty fields when missing.
 ---@return table info
@@ -41,6 +78,10 @@ function NpcDialogTracker:EnsureNpcInfoInitialized(npcID)
 
     if (not info.gossipOptions) then
         info.gossipOptions = {}
+    end
+    -- NPC 0 is the "Player" stand-in for popup quests in every expansion
+    if (npcID ~= 0) then
+        stampExpansion(info)
     end
     return info
 end
@@ -109,6 +150,7 @@ function NpcDialogTracker:StoreQuestInfo(npcID, questID, eventType, text)
             quest_complete = ""
         }
     end
+    stampExpansion(info.quests[questID])
 
     text = CLN.Utils:CleanTextV2(text)
     if (eventType == "QUEST_DETAIL") then
@@ -179,6 +221,7 @@ function NpcDialogTracker:EnsureUnitInfoInitialized(unitID)
             quests = {}
         }
     end
+    stampExpansion(units[unitID])
     return units[unitID]
 end
 
@@ -209,6 +252,7 @@ function NpcDialogTracker:StoreUnitInfo(unitID, unitName, unitText, unitType, pa
                 quest_complete = ""
             }
         end
+        stampExpansion(info.quests[questId])
         questText = CLN.Utils:CleanTextForHash(questText)
 
         if (eventType == "QUEST_DETAIL") then
