@@ -663,6 +663,15 @@ function ReplayFrame:UpdateVisibility()
         if self.MinButton then self.MinButton:Hide() end
         if self.HideSubtitle then self:HideSubtitle() end
         self.userHidden = false
+        -- Re-enabling shows the frame like a fresh login would
+        self._idleHidden = true
+        return false
+    end
+
+    -- Hide When Idle: stays hidden until a voiceover plays
+    if (not forced) and self._IsIdleHidden and self:_IsIdleHidden(playbackPending or self:IsVoiceoverCurrenltyPlaying()) then
+        if self.MinButton then self.MinButton:Hide() end
+        if self.DisplayFrame and self.DisplayFrame:IsShown() then self:_DisplayFrameFadeOut() end
         return false
     end
 
@@ -688,6 +697,9 @@ function ReplayFrame:UpdateVisibility()
             if self._IdleFadeTouch then self:_IdleFadeTouch() end
         end
     end
+    -- The window is up: a flag left from login or an old idle hide must not
+    -- hide it early once Hide When Idle is switched on
+    self._idleHidden = false
     -- Clear stuck animation flag on frame show
     self._animatingCollapse = false
     if self._collapseAnimFrame and self._collapseAnimFrame.SetScript then
@@ -719,6 +731,8 @@ function ReplayFrame:ToggleUserHidden()
         self:_DisplayFrameFadeOut()
     else
         self.userHidden = false
+        -- Restoring from the minimized button means "show it now"
+        self._idleHidden = false
     end
     self:UpdateDisplayFrameState()
 end
@@ -902,6 +916,9 @@ function ReplayFrame:ApplyProfileSettings()
 
     -- Frame style
     if self.ApplyFrameStyle then self:ApplyFrameStyle() end
+
+    -- Hide When Idle may differ between profiles; same transition as the toggle
+    if self.OnHideWhenIdleChanged then self:OnHideWhenIdleChanged() end
 
     -- Visibility / show-replay-frame toggle
     if self.UpdateDisplayFrameState then self:UpdateDisplayFrameState() end

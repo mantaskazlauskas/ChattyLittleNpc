@@ -10,6 +10,7 @@ This folder isn't packaged (`pkgmeta.yaml` ignores `docs`). The player-facing de
 | Document | What it covers |
 |----------|----------------|
 | [collected-data.md](collected-data.md) | The `ChattyLittleNpc_Collector` module, the collected-data saved-variables layouts across versions, migration, the 1.x expansion stamp, and who reads the files |
+| [frame-customization.md](frame-customization.md) | Voiceover frame settings: idle fade and Hide When Idle |
 | [../ChattyLittleNpc/docs/API.md](../ChattyLittleNpc/docs/API.md) | The public `ChattyLittleNpc.API` for other addons |
 | [../ChattyLittleNpc/docs/ModelScene.md](../ChattyLittleNpc/docs/ModelScene.md) | ModelScene notes for the replay frame's model |
 | [../ChattyLittleNpc/docs/C_ModelInfo.md](../ChattyLittleNpc/docs/C_ModelInfo.md) | `C_ModelInfo` reference notes |

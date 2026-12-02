@@ -3792,6 +3792,128 @@ class TestUserHiddenWindow(unittest.TestCase):
         self.assertTrue(restored)
 
 
+class TestHideWhenIdle(unittest.TestCase):
+    """Hide When Idle: the window exists only while voiceovers play."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.lua = make_lua()
+        cls.lua.execute("""
+            local CLN = _G.ChattyLittleNpc
+            CLN.Utils.LogCategories = { loader = "loader", ui = "ui", animation = "animation" }
+        """)
+        load_file(cls.lua, "src/VoiceoverPacks.lua")
+        load_file(cls.lua, "src/VoiceoverPlayer.lua")
+        load_file(cls.lua, "src/ReplayFrame/init.lua")
+        load_file(cls.lua, "src/ReplayFrame/WindowFade.lua")
+        cls.lua.execute("""
+            local RF = _G.ChattyLittleNpc.ReplayFrame
+            function RF:IsShowReplayFrameToggleIsEnabled() return true end
+            function RF:IsVoiceoverCurrenltyPlaying() return _playing end
+            function RF:EnsureMinimizedButton() end
+            function RF:HideSubtitle() end
+            function RF:UpdateParent() end
+            function RF:CheckAndShowModel() end
+            function RF:_IdleFadeTouch() end
+            function RF:_IdleFadeToIdle() _dimmed = true end
+            function RF:_UpdateIdleCountdown() end
+            function RF:UpdateDisplayFrameState() self:UpdateVisibility() end
+            function RF:_DisplayFrameFadeOut() _fades = _fades + 1; _shown = false end
+            function RF:_DisplayFrameFadeIn() _shown = true end
+        """)
+
+    def setUp(self):
+        self.lua.execute("""
+            local CLN = _G.ChattyLittleNpc
+            local RF = CLN.ReplayFrame
+            _playing, _shown, _fades, _dimmed = false, false, 0, false
+            RF.DisplayFrame = { IsShown = function() return _shown end, IsMouseOver = function() return false end }
+            RF.MinButton = nil
+            RF.ModelContainer = nil
+            RF.userHidden = false
+            RF._frameFadingOut = false
+            RF._forceShow, RF._editMode, RF._blizzardEditMode = false, false, false
+            RF._glowTriggered = true
+            RF:_IdleFadeInit()
+            CLN.db.profile.hideWhenIdle = true
+            CLN.db.profile.idleFadeDelay = 10
+            CLN.VoiceoverPlayer.currentlyPlaying = nil
+            CLN._playbackPendingAt = nil
+        """)
+
+    def update(self, playing=False):
+        self.lua.execute(f"_playing = {str(playing).lower()}; _G.ChattyLittleNpc.ReplayFrame:UpdateVisibility()")
+        return lua_call(self.lua, "return _shown")
+
+    def go_idle(self):
+        """Run the idle tick with the delay long past and nothing playing."""
+        self.lua.execute("""
+            local RF = _G.ChattyLittleNpc.ReplayFrame
+            RF._idleFadeState = "active"
+            RF._idleLastActivity = GetTime() - 100
+            RF:_IdleFadeTick()
+        """)
+
+    def test_stays_hidden_after_login_until_a_line_plays(self):
+        self.assertFalse(self.update())
+        self.assertTrue(self.update(playing=True))
+
+    def test_idle_timeout_hides_instead_of_dimming(self):
+        self.update(playing=True)
+        self.update()
+        self.go_idle()
+        self.assertEqual(lua_call(self.lua, "return _shown, _dimmed"), (False, False))
+
+    def test_queue_updates_do_not_bring_it_back(self):
+        self.update(playing=True)
+        self.go_idle()
+        self.assertFalse(self.update())
+
+    def test_next_line_brings_it_back(self):
+        self.update(playing=True)
+        self.go_idle()
+        self.assertTrue(self.update(playing=True))
+
+    def test_off_keeps_the_fade(self):
+        self.lua.execute("_G.ChattyLittleNpc.db.profile.hideWhenIdle = false")
+        self.assertTrue(self.update())
+        self.go_idle()
+        self.assertEqual(lua_call(self.lua, "return _shown, _dimmed"), (True, True))
+
+    def test_switching_off_brings_a_hidden_window_back(self):
+        self.lua.execute("""
+            local CLN = _G.ChattyLittleNpc
+            CLN.db.profile.hideWhenIdle = false
+            CLN.ReplayFrame:OnHideWhenIdleChanged()
+        """)
+        self.assertTrue(lua_call(self.lua, "return _shown"))
+
+    def test_edit_mode_shows_it(self):
+        self.lua.execute("_G.ChattyLittleNpc.ReplayFrame._blizzardEditMode = true")
+        self.assertTrue(self.update())
+
+    def test_switching_on_while_shown_waits_for_the_delay(self):
+        self.lua.execute("_G.ChattyLittleNpc.db.profile.hideWhenIdle = false")
+        self.update()
+        self.lua.execute("""
+            local CLN = _G.ChattyLittleNpc
+            CLN.db.profile.hideWhenIdle = true
+            CLN.ReplayFrame:OnHideWhenIdleChanged()
+        """)
+        self.assertTrue(self.update())
+
+    def test_deferred_playback_gap_holds_the_hide(self):
+        self.update(playing=True)
+        self.lua.execute("_G.ChattyLittleNpc._playbackPendingAt = GetTime()")
+        self.go_idle()
+        self.assertTrue(lua_call(self.lua, "return _shown"))
+
+    def test_restoring_a_minimized_window_shows_it(self):
+        self.lua.execute("_G.ChattyLittleNpc.ReplayFrame.userHidden = true")
+        self.lua.execute("_G.ChattyLittleNpc.ReplayFrame:ToggleUserHidden()")
+        self.assertTrue(lua_call(self.lua, "return _shown"))
+
+
 class TestLogsPrintCapture(unittest.TestCase):
     """The logs window reads print() through a secure hook and never replaces it."""
 

@@ -122,6 +122,7 @@ function ReplayFrame:_ShowImmediately()
     if self._frameFadeOutAG then self._frameFadeOutAG:Stop() end
     self._frameFadingOut = false
     self:_IdleFadeCancel()
+    self._idleHidden = false
     self._idleLastActivity = GetTime()
     frame:SetAlpha(1)
     frame:Show()
@@ -180,6 +181,43 @@ function ReplayFrame:_IdleFadeInit()
     self._idleFadeState = "active" -- "active" | "idle" | "fading_out" | "fading_in"
     self._idleLastActivity = GetTime()
     self._idleHovered = false
+    -- Starts true so that with Hide When Idle the frame first appears with the
+    -- first voiceover rather than at login. Only read while that setting is on.
+    self._idleHidden = true
+end
+
+--- Whether the idle timer does anything visible: hides the frame, or fades it
+--- below full opacity. Gates the countdown in the header.
+function ReplayFrame:_IdleFadeChangesAnything()
+    local p = CLN.db.profile
+    return p.hideWhenIdle == true or (p.idleFadeOpacity or 0.1) < 1
+end
+
+--- Whether the frame should stay hidden because it went idle under Hide When
+--- Idle. UpdateVisibility asks this before showing the frame, so queue and
+--- history updates don't bring it back; only playback (or Edit Mode) does.
+function ReplayFrame:_IsIdleHidden(playbackActive)
+    if not (self._idleHidden and CLN.db.profile.hideWhenIdle == true) then return false end
+    if playbackActive or self._forceShow or self._editMode or self._blizzardEditMode then
+        self._idleHidden = false
+        return false
+    end
+    return true
+end
+
+--- Hide When Idle was switched: switching it off brings an idle-hidden frame
+--- back (it then idle-fades as usual); switching it on hides an already
+--- faded frame now instead of waiting for activity that won't come.
+function ReplayFrame:OnHideWhenIdleChanged()
+    if CLN.db.profile.hideWhenIdle == true then
+        if self._idleFadeState == "idle" or self._idleFadeState == "fading_out" then
+            self._idleHidden = true
+            self:_DisplayFrameFadeOut()
+        end
+    else
+        self._idleHidden = false
+        self:UpdateDisplayFrameState()
+    end
 end
 
 --- Instantly restore the frame in the idle-faded state (no fade-in animation).
@@ -418,7 +456,11 @@ function ReplayFrame:_IdleFadeTick()
     -- Don't fade while something is playing, or during edit mode
     local isPlaying = CLN.VoiceoverPlayer.currentlyPlaying
         and CLN.VoiceoverPlayer:IsEffectivelyPlaying()
-    if isPlaying or self._editMode or self._blizzardEditMode then
+    -- The deferred-playback gap (gossip/quest start waits before the sound)
+    -- counts as playing, or the timer can hide the frame just before the line
+    -- starts and it pops straight back in
+    local playbackPending = CLN._playbackPendingAt and (GetTime() - CLN._playbackPendingAt) < 1.0
+    if isPlaying or playbackPending or self._editMode or self._blizzardEditMode then
         -- Always keep the idle timer fresh while playing so that the idle
         -- countdown starts from the moment playback ends, not from whenever
         -- UpdateVisibility last fired (which could be the start of a long VO).
@@ -444,7 +486,14 @@ function ReplayFrame:_IdleFadeTick()
         local delay = p.idleFadeDelay or (F and F.idleDelay) or 10
         local elapsed = GetTime() - (self._idleLastActivity or 0)
         if elapsed >= delay then
-            self:_IdleFadeToIdle()
+            if p.hideWhenIdle == true then
+                -- Full hide: no OnUpdate runs on a hidden frame, so hovering
+                -- can't bring it back; UpdateVisibility does on playback
+                self._idleHidden = true
+                self:_DisplayFrameFadeOut()
+            else
+                self:_IdleFadeToIdle()
+            end
         else
             remaining = delay - elapsed
         end
@@ -454,12 +503,12 @@ end
 
 --- Show the seconds left until the idle fade in the header, or hide the
 --- counter (remaining = nil). Hidden when the setting is off or the fade
---- would change nothing (Idle Opacity at 100%).
+--- would change nothing (Idle Opacity at 100% and Hide When Idle off).
 function ReplayFrame:_UpdateIdleCountdown(remaining)
     local fs = self.IdleCountdownText
     if not fs then return end
     local p = CLN.db.profile
-    local enabled = p.showIdleFadeCountdown ~= false and (p.idleFadeOpacity or 0.1) < 1
+    local enabled = p.showIdleFadeCountdown ~= false and self:_IdleFadeChangesAnything()
     local text = (enabled and remaining) and (math.ceil(remaining) .. "s") or ""
     if fs._text == text then return end
     fs._text = text

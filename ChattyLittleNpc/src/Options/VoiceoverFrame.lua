@@ -74,7 +74,7 @@ sections.VoiceoverFrame = {
             type = 'range',
             width = 'double',
             name = 'Idle Fade Delay',
-            desc = 'Seconds of inactivity before the frame fades to idle opacity.',
+            desc = 'Seconds of inactivity before the frame fades to idle opacity (or hides, with Hide When Idle).',
             min = 1,
             max = 60,
             step = 1,
@@ -83,12 +83,25 @@ sections.VoiceoverFrame = {
                 CLN.db.profile.idleFadeDelay = value
             end,
         },
+        hideWhenIdle = {
+            order = 4.15,
+            type = 'toggle',
+            width = 'full',
+            name = 'Hide When Idle',
+            desc = 'Hide the frame completely when nothing is playing, instead of fading it. It comes back with the next voiceover. Hovering its spot does not bring it back.',
+            get = function(info) return CLN.db.profile.hideWhenIdle == true end,
+            set = function(info, value)
+                CLN.db.profile.hideWhenIdle = value
+                CLN.ReplayFrame:OnHideWhenIdleChanged()
+            end,
+        },
         idleFadeOpacity = {
             order = 4.2,
             type = 'range',
             width = 'double',
             name = 'Idle Opacity',
             desc = 'How opaque the frame remains when faded (0%% = invisible, 100%% = fully visible).',
+            disabled = function() return CLN.db.profile.hideWhenIdle == true end,
             min = 0,
             max = 1,
             step = 0.05,
@@ -104,7 +117,7 @@ sections.VoiceoverFrame = {
             width = 'full',
             name = 'Show Fade Countdown',
             desc = 'Show the seconds left until the frame fades, in the top-right of the voiceover frame.',
-            disabled = function() return (CLN.db.profile.idleFadeOpacity or 0.1) >= 1 end,
+            disabled = function() return not CLN.ReplayFrame:_IdleFadeChangesAnything() end,
             get = function(info) return CLN.db.profile.showIdleFadeCountdown ~= false end,
             set = function(info, value) CLN.db.profile.showIdleFadeCountdown = value end,
         },
