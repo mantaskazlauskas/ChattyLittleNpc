@@ -13,6 +13,7 @@ ignore:
   - CURSEFORGE.md
   - docs
   - .vscode
+  - tools
   - .github
   - .venv
   - __pycache__

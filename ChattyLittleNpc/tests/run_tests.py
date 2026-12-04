@@ -6294,6 +6294,216 @@ class TestWidgetsSkin(unittest.TestCase):
         self.assertFalse(zero_shown)
 
 
+class TestWidgetsSkinRounding(unittest.TestCase):
+    """CreateSkin rounded corners: which corners round, pieces, arcs, resize."""
+
+    def setUp(self):
+        self.lua = make_lua()
+        self.lua.execute("""
+            function CreateColor(r, g, b, a) return { r = r, g = g, b = b, a = a } end
+            local function newTex()
+                local t = { shown = true, points = {}, masks = {} }
+                function t:SetTexture(file) self.file = file end
+                function t:SetGradient(orient, minC, maxC) self.orient, self.minC, self.maxC = orient, minC, maxC end
+                function t:SetColorTexture(r, g, b, a) self.file = nil; self.color = { r, g, b, a } end
+                function t:SetVertexColor(r, g, b, a) self.color = { r, g, b, a } end
+                function t:SetTexCoord(...) self.coords = { ... } end
+                function t:SetAllPoints() end
+                function t:ClearAllPoints() self.points = {} end
+                function t:SetPoint(...) self.points[#self.points + 1] = { ... } end
+                function t:SetHeight(h) self.h = h end
+                function t:SetWidth(w) self.w = w end
+                function t:SetSize(w, h) self.w, self.h = w, h end
+                function t:AddMaskTexture(m) self.masks[#self.masks + 1] = m end
+                function t:RemoveMaskTexture(m)
+                    for i, x in ipairs(self.masks) do if x == m then table.remove(self.masks, i) break end end
+                end
+                function t:Show() self.shown = true end
+                function t:Hide() self.shown = false end
+                return t
+            end
+            _G._parent = {
+                CreateTexture = function() return newTex() end,
+                CreateMaskTexture = function() return newTex() end,
+            }
+            -- A framed region 200x100 that can be resized and fires OnSizeChanged
+            _G._region = { w = 200, h = 100, hooks = {} }
+            function _G._region:GetWidth() return self.w end
+            function _G._region:GetHeight() return self.h end
+            function _G._region:HookScript(_, fn) self.hooks[#self.hooks + 1] = fn end
+            function _G._region:Resize(w, h)
+                self.w, self.h = w, h
+                for _, fn in ipairs(self.hooks) do fn(self) end
+            end
+        """)
+        load_file(self.lua, "Core/Widgets.lua")
+
+    def test_no_border_rounds_every_corner(self):
+        shapes = lua_call(self.lua, """
+            local W = _G.ChattyLittleNpc.Widgets
+            local skin = W.CreateSkin(_G._parent, _G._region)
+            skin:Apply({ fill = { 0, 0, 0, 0.3 }, radius = 8 })
+            local out = {}
+            for _, k in ipairs(W.CornerKeys) do
+                local c = skin.pieces.corners[k]
+                out[#out + 1] = (c.file and c.file:find("RoundCorner") and "round" or "square")
+            end
+            -- top-left corner: its BOTTOMRIGHT point sits (8, -8) from the region's TOPLEFT
+            local br = skin.pieces.corners.tl.points[2]
+            return table.concat(out, ","), br[3], br[4], br[5]
+        """)
+        self.assertEqual(shapes[0], "round,round,round,round")
+        self.assertEqual((shapes[1], shapes[2], shapes[3]), ("TOPLEFT", 8, -8))
+
+    def test_each_corner_has_its_own_radius(self):
+        result = lua_call(self.lua, """
+            local W = _G.ChattyLittleNpc.Widgets
+            local skin = W.CreateSkin(_G._parent, _G._region)
+            skin:Apply({ fill = { 0, 0, 0, 1 }, radii = { tl = 12, tr = 4, bl = 0, br = 6 } })
+            local p = skin.pieces
+            local function shape(k) return p.corners[k].shown and p.corners[k].file:find("RoundCorner") and "round" or "none" end
+            -- Top strip as tall as the larger top corner (12); a filler sits
+            -- under the smaller top-right corner, from 4 down to 12
+            local topStrip = p.top.points[2]
+            local fillerTR = p.fillTR.points
+            return shape("tl") .. "," .. shape("tr") .. "," .. shape("bl") .. "," .. shape("br"),
+                topStrip[5], p.fillTR.shown, fillerTR[1][5], fillerTR[2][5], p.fillTL.shown,
+                skin.fill.points[1][5], skin.fill.points[2][5]
+        """)
+        self.assertEqual(result[0], "round,round,none,round")
+        self.assertEqual(result[1], -12)
+        self.assertEqual((result[2], result[3], result[4]), (True, -4, -12))
+        self.assertFalse(result[5])                # top-left is the tallest: no filler
+        self.assertEqual((result[6], result[7]), (-12, 6))  # middle band between 12 and 6
+
+    def test_side_off_still_rounds_and_border_curls_round(self):
+        result = lua_call(self.lua, """
+            local W = _G.ChattyLittleNpc.Widgets
+            local skin = W.CreateSkin(_G._parent, _G._region)
+            skin:Apply({ fill = { 0, 0, 0, 1 }, border = { 1, 1, 1, 1 }, size = 2, radius = 10, bottom = false })
+            local p = skin.pieces
+            local function shape(k) return p.corners[k].file:find("RoundCorner") and "round" or "square" end
+            -- Left edge stops above the bottom-left arc, which still draws
+            return shape("bl") .. shape("br"), p.arcs.bl.shown, skin.edges.left.points[2][5]
+        """)
+        self.assertEqual(result[0], "roundround")
+        self.assertTrue(result[1])
+        self.assertEqual(result[2], 10)
+
+    def test_all_sides_off_draws_no_arcs(self):
+        arcs = lua_call(self.lua, """
+            local W = _G.ChattyLittleNpc.Widgets
+            local skin = W.CreateSkin(_G._parent, _G._region)
+            skin:Apply({ fill = { 0, 0, 0, 1 }, border = { 1, 1, 1, 1 }, size = 2, radius = 8,
+                top = false, bottom = false, left = false, right = false })
+            local n = 0
+            for _, arc in pairs(skin.pieces.arcs) do if arc.shown then n = n + 1 end end
+            return n
+        """)
+        self.assertEqual(arcs, 0)
+
+    def test_hidden_skin_stays_hidden_on_resize(self):
+        shown = lua_call(self.lua, """
+            local skin = _G.ChattyLittleNpc.Widgets.CreateSkin(_G._parent, _G._region)
+            skin:Apply({ fill = { 0, 0, 0, 1 }, radius = 8 })
+            skin:Hide()
+            _G._region:Resize(300, 120)
+            return skin.fill.shown
+        """)
+        self.assertFalse(shown)
+
+    def test_arc_mask_hole_matches_border_thickness(self):
+        lo, thick_coords = lua_call(self.lua, """
+            local W = _G.ChattyLittleNpc.Widgets
+            local skin = W.CreateSkin(_G._parent, _G._region)
+            skin:Apply({ fill = { 0, 0, 0, 1 }, border = { 1, 1, 1, 1 }, size = 2, radius = 10 })
+            local lo = skin.pieces.masks.tl.coords[1]
+            -- Border as thick as the radius: no hole
+            skin:Apply({ fill = { 0, 0, 0, 1 }, border = { 1, 1, 1, 1 }, size = 10, radius = 10 })
+            return lo, table.concat(skin.pieces.masks.tl.coords, ",")
+        """)
+        # k = 0.5 * r / (r - size) = 0.5 * 10 / 8
+        self.assertAlmostEqual(lo, 1 - 0.625)
+        self.assertEqual(thick_coords, "0,0.25,0,0.25")
+
+    def test_border_thicker_than_radius_grows_the_corner(self):
+        top_start, left_start, coords = lua_call(self.lua, """
+            local skin = _G.ChattyLittleNpc.Widgets.CreateSkin(_G._parent, _G._region)
+            skin:Apply({ fill = { 0, 0, 0, 1 }, border = { 1, 1, 1, 0.5 }, size = 5, radius = 2 })
+            return skin.edges.top.points[1][4], skin.edges.left.points[1][5],
+                table.concat(skin.pieces.masks.tl.coords, ",")
+        """)
+        # Corner grows to 5: edges start past it, and the arc has no hole
+        self.assertEqual((top_start, left_start), (5, -5))
+        self.assertEqual(coords, "0,0.25,0,0.25")
+
+    def test_gradient_slices_line_up(self):
+        top_a, mid_min_a, mid_max_a = lua_call(self.lua, """
+            local W = _G.ChattyLittleNpc.Widgets
+            local skin = W.CreateSkin(_G._parent, _G._region)
+            -- Opaque at the top fading to 0 at the bottom; radius 10 of height 100
+            skin:Apply({ fill = { 0, 0, 0, 1 }, fillEnd = { 0, 0, 0, 0 }, gradient = "down", radius = 10 })
+            local top = skin.pieces.corners.tl
+            return top.maxC.a, skin.fill.minC.a, skin.fill.maxC.a
+        """)
+        # Top-left corner starts at the top (alpha 1); the middle band runs 0.1..0.9
+        self.assertAlmostEqual(top_a, 1)
+        self.assertAlmostEqual(mid_max_a, 0.9)
+        self.assertAlmostEqual(mid_min_a, 0.1)
+
+    def test_radius_clamps_and_repaints_on_resize(self):
+        before, after = lua_call(self.lua, """
+            local W = _G.ChattyLittleNpc.Widgets
+            local skin = W.CreateSkin(_G._parent, _G._region)
+            skin:Apply({ fill = { 0, 0, 0, 1 }, radius = 30 })
+            local b = skin.pieces.corners.tl.points[2][4]
+            _G._region:Resize(200, 40)               -- half of 40 caps the radius at 20
+            return b, skin.pieces.corners.tl.points[2][4]
+        """)
+        self.assertEqual((before, after), (30, 20))
+
+    def test_clip_to_corners_masks_only_rounded_corners(self):
+        result = lua_call(self.lua, """
+            local W = _G.ChattyLittleNpc.Widgets
+            local bar = _G._parent.CreateTexture()
+            W.ClipToCorners(bar, _G._parent, _G._region, { bl = 16, br = 0 })
+            local n1 = #bar.masks
+            local m = bar._clnCornerMasks.bl.mask
+            local size, point = m.w, m.points[1][1]
+            -- bottom-left mirrors the image vertically
+            local coords = table.concat(m.coords, ",")
+            -- Radius back to 0: the mask comes off; a new radius re-adds it once
+            W.ClipToCorners(bar, _G._parent, _G._region, { bl = 0 })
+            local n2 = #bar.masks
+            W.ClipToCorners(bar, _G._parent, _G._region, { bl = 8 })
+            W.ClipToCorners(bar, _G._parent, _G._region, { bl = 9 })
+            return n1, size, point, coords, n2, #bar.masks
+        """)
+        self.assertEqual((result[0], result[1], result[2]), (1, 16, "BOTTOMLEFT"))
+        self.assertEqual(result[3], "0,1,1,0")
+        self.assertEqual((result[4], result[5]), (0, 1))
+
+    def test_on_apply_runs_after_every_paint(self):
+        calls, radius = lua_call(self.lua, """
+            local n, last = 0, nil
+            local skin = _G.ChattyLittleNpc.Widgets.CreateSkin(_G._parent, _G._region, {
+                onApply = function(s) n = n + 1; last = s.radii.tl end,
+            })
+            skin:Apply({ fill = { 0, 0, 0, 1 }, radius = 30 })
+            _G._region:Resize(200, 40)               -- repaint clamps to 20
+            return n, last
+        """)
+        self.assertEqual((calls, radius), (2, 20))
+
+    def test_square_skin_makes_no_corner_pieces(self):
+        has_pieces = lua_call(self.lua, """
+            local skin = _G.ChattyLittleNpc.Widgets.CreateSkin(_G._parent, _G._region)
+            skin:Apply({ fill = { 0, 0, 0, 1 }, border = { 1, 1, 1, 1 } })
+            return skin.pieces ~= nil
+        """)
+        self.assertFalse(has_pieces)
+
+
 class TestPreviewOwners(unittest.TestCase):
     """Preview.lua: overlapping owners, sample content only where empty."""
 

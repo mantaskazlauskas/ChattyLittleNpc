@@ -104,6 +104,13 @@ local function colorOption(order, colorKey, name, desc)
     }
 end
 
+local CORNER_FIELDS = {
+    { field = "cornerTopLeft",     label = "Top Left Corner" },
+    { field = "cornerTopRight",    label = "Top Right Corner" },
+    { field = "cornerBottomLeft",  label = "Bottom Left Corner" },
+    { field = "cornerBottomRight", label = "Bottom Right Corner" },
+}
+
 local SIDES = {
     { field = "borderTop",    label = "Top Border" },
     { field = "borderBottom", label = "Bottom Border" },
@@ -143,6 +150,7 @@ local function partGroup(part, order)
             reset = function() RF():SetFramePartSetting(key, "gradientEnd", nil) end,
             isDefault = function() return RF():IsFramePartSettingDefault(key, "gradientEnd") end,
         },
+        cornersHeader = { order = 4, type = 'header', name = 'Corners' },
         borderHeader = { order = 10, type = 'header', name = 'Border' },
         border = colorOption(11, part.border, "Border Colour",
             "Colour and opacity of the edge. Lower the opacity to 0 (or Reset on a style without a border) to remove it."),
@@ -157,6 +165,17 @@ local function partGroup(part, order)
             set = function(_, value) RF():SetFramePartSetting(key, "borderSize", value) end,
         },
     }
+    for i, corner in ipairs(CORNER_FIELDS) do
+        args[corner.field] = {
+            order = 4 + i,
+            type = 'range',
+            name = corner.label,
+            desc = "Roundness of this corner (radius in pixels). 0 keeps it square. If one of the corner's border sides is off, the border curves round the corner and stops there.",
+            min = 0, max = 24, step = 1,
+            get = function() return RF():GetFramePartSetting(key, corner.field) or 0 end,
+            set = function(_, value) RF():SetFramePartSetting(key, corner.field, value) end,
+        }
+    end
     for i, side in ipairs(SIDES) do
         args[side.field] = {
             order = 12 + i,
@@ -172,7 +191,7 @@ local function partGroup(part, order)
         order = 30,
         type = 'execute',
         name = 'Reset ' .. part.label,
-        desc = 'Return this part\'s colours, gradient and border to the ' .. 'style\'s own.',
+        desc = "Return this part's colours, gradient, corners and border to the style's own.",
         func = function()
             RF():ResetFramePart(key)
             RF():SetFrameStyleColor(part.fill, nil)

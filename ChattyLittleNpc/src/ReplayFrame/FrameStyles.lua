@@ -100,14 +100,14 @@ ReplayFrame.FrameStyleOrder = { "minimal", "panel", "cinematic" }
 local function rgba(c) return c[1], c[2], c[3], c[4] or 1 end
 
 -- ----------------------------------------------------------------------------
--- Player colour overrides (Customize tab)
+-- Player colour overrides (Frame Designer)
 -- profile.frameStyleColors = { [styleKey] = { [colorKey] = { r, g, b, a } } }
 -- Kept per style on purpose: the styles start from very different colours
 -- (Minimal has no background at all), so a colour tuned for one would look
 -- wrong if it followed the player to another. See docs/frame-customization.md.
 -- ----------------------------------------------------------------------------
 
--- The style fields a player may recolour, in the order the Customize tab
+-- The style fields a player may recolour, in the order the Frame Designer
 -- lists them. Only colour fields: shapes and behaviour stay with the style.
 ReplayFrame.FrameStyleColorKeys = {
     { key = "frameBg",        label = "Window Background",     desc = "Fill behind the queue list. Lower the opacity for a see-through window." },
@@ -228,9 +228,14 @@ ReplayFrame.FrameStyleParts = {
 -- set its own in STYLES[key].parts[partKey]. gradient: nil = solid fill, else
 -- "down" / "up" / "right" / "left" (the way the fill colour flows into
 -- gradientEnd). gradientEnd nil = the fill colour fading to transparent.
+-- cornerTopLeft / ...: each corner's radius in px, 0 = square.
 local PART_DEFAULTS = {
     gradient     = nil,
     gradientEnd  = nil,
+    cornerTopLeft     = 0,
+    cornerTopRight    = 0,
+    cornerBottomLeft  = 0,
+    cornerBottomRight = 0,
     borderSize   = 1,
     borderTop    = true,
     borderBottom = true,
@@ -319,6 +324,12 @@ function ReplayFrame:GetFramePartSpec(partKey)
         bottom   = self:GetFramePartSetting(partKey, "borderBottom"),
         left     = self:GetFramePartSetting(partKey, "borderLeft"),
         right    = self:GetFramePartSetting(partKey, "borderRight"),
+        radii    = {
+            tl = self:GetFramePartSetting(partKey, "cornerTopLeft"),
+            tr = self:GetFramePartSetting(partKey, "cornerTopRight"),
+            bl = self:GetFramePartSetting(partKey, "cornerBottomLeft"),
+            br = self:GetFramePartSetting(partKey, "cornerBottomRight"),
+        },
     }
 end
 
@@ -510,9 +521,11 @@ function ReplayFrame:_EnsurePortraitDeco()
     deco.over = over
 
     -- Fill behind the model (the container's own texture draws under its
-    -- children) and the border on the overlay above it
+    -- children) and the border on the overlay above it. After every paint
+    -- (style change or resize) the overlays are clipped to its corners.
     deco.skin = Widgets.CreateSkin(container, container, {
         fillParent = container, fillSublevel = -7, edgeParent = over,
+        onApply = function() self:_ClipPortraitOverlays() end,
     })
 
     deco.shade = over:CreateTexture(nil, "BACKGROUND")
@@ -579,6 +592,20 @@ function ReplayFrame:_EnsurePortraitDeco()
     -- Narrow side portraits need smaller/stacked name text
     container:HookScript("OnSizeChanged", function() self:_LayoutPortraitText() end)
     return deco
+end
+
+--- Clip the shade, letterbox bars, nameplate strip and progress bar to the
+--- portrait's rounded corners (its skin's radii as drawn: clamped and grown
+--- to the border), so nothing square covers a rounded corner. Masks rather
+--- than skins of their own: these strips are often shorter than the radius.
+function ReplayFrame:_ClipPortraitOverlays()
+    local deco = self._portraitDeco
+    if not deco then return end
+    local over, R = deco.over, deco.skin.radii or {}
+    for _, tex in ipairs({ deco.shade, deco.barTop, deco.barBottom, deco.progress.track, deco.progress.fill }) do
+        Widgets.ClipToCorners(tex, over, over, R)
+    end
+    Widgets.ClipToCorners(deco.plate.bg, deco.plate, over, R)
 end
 
 local NARROW_PLATE_W = 200 -- below this the panel nameplate stacks name over context

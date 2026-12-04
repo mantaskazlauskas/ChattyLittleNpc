@@ -96,16 +96,17 @@ end
 --- Texture:SetGradient(orientation, minColor, maxColor) is on every supported
 --- client (Retail 12.x and the 1.60 Forever export both list it); its "min"
 --- end is the bottom (VERTICAL) or left (HORIZONTAL). SetGradientAlpha is the
---- pre-10.0 form, kept as a fallback. The texture is always WHITE plus the
---- gradient, so going back to solid needs no separate path (a gradient left on
---- a texture would otherwise tint a later SetColorTexture).
-function Widgets.SetGradient(tex, direction, from, to)
+--- pre-10.0 form, kept as a fallback. The texture is always set first (WHITE
+--- unless `file` names a shape such as a rounded corner) and then coloured, so
+--- going back to solid needs no separate path (a gradient left on a texture
+--- would otherwise tint a later SetColorTexture).
+function Widgets.SetGradient(tex, direction, from, to, file)
     to = to or from
     local vertical = direction ~= "right" and direction ~= "left"
     local minC, maxC = from, to             -- "up" / "right": from at bottom / left
     if direction == "down" or direction == "left" then minC, maxC = to, from end
     local orient = vertical and "VERTICAL" or "HORIZONTAL"
-    tex:SetTexture(WHITE)
+    tex:SetTexture(file or WHITE)
     if CreateColor and tex.SetGradient then
         if pcall(tex.SetGradient, tex, orient, CreateColor(rgba(minC)), CreateColor(rgba(maxC))) then return end
     end
@@ -113,7 +114,56 @@ function Widgets.SetGradient(tex, direction, from, to)
         local a1, a2 = minC[4] or 1, maxC[4] or 1
         if pcall(tex.SetGradientAlpha, tex, orient, minC[1], minC[2], minC[3], a1, maxC[1], maxC[2], maxC[3], a2) then return end
     end
-    tex:SetColorTexture(rgba(from))
+    if file then
+        tex:SetVertexColor(rgba(from))
+    else
+        tex:SetColorTexture(rgba(from))
+    end
+end
+
+-- Rounded corners (tools/make_corner_textures.py makes both files; see its
+-- docstring for their shapes). Each image has its round part around the
+-- bottom-right corner, which is the inner corner of a top-left piece; the other
+-- corners mirror it with texture coordinates.
+local MEDIA       = "Interface\\AddOns\\ChattyLittleNpc\\Media\\"
+local CORNER      = MEDIA .. "RoundCorner.png"
+local CORNER_HOLE = MEDIA .. "RoundCornerHole.png"
+local CORNERS = {
+    tl = { point = "TOPLEFT",     h = "left",  v = "top",    flipX = false, flipY = false },
+    tr = { point = "TOPRIGHT",    h = "right", v = "top",    flipX = true,  flipY = false },
+    bl = { point = "BOTTOMLEFT",  h = "left",  v = "bottom", flipX = false, flipY = true },
+    br = { point = "BOTTOMRIGHT", h = "right", v = "bottom", flipX = true,  flipY = true },
+}
+local CORNER_ORDER = { "tl", "tr", "bl", "br" }
+Widgets.CornerKeys = CORNER_ORDER
+
+--- Texture coordinates covering [lo, 1] of the image on each axis, mirrored
+--- for corners other than top-left.
+local function cornerCoords(tex, c, lo)
+    local l, r = lo, 1
+    local t, b = lo, 1
+    if c.flipX then l, r = r, l end
+    if c.flipY then t, b = b, t end
+    tex:SetTexCoord(l, r, t, b)
+end
+
+--- Colour at `t` (0..1) along the gradient flow.
+local function flowColor(spec, t)
+    if not (spec.gradient and spec.fillEnd) then return spec.fill end
+    local r, g, b, a = mix(spec.fill, spec.fillEnd, t)
+    return { r, g, b, a }
+end
+
+--- Paint one fill piece covering fractions x0..x1 (from the left) and y0..y1
+--- (from the top) of the region, so pieces line up into one gradient.
+local function paintPiece(tex, spec, x0, x1, y0, y1, file)
+    local dir = spec.gradient
+    local a, b
+    if dir == "up" then a, b = 1 - y1, 1 - y0
+    elseif dir == "right" then a, b = x0, x1
+    elseif dir == "left" then a, b = 1 - x1, 1 - x0
+    else a, b = y0, y1 end
+    Widgets.SetGradient(tex, dir, flowColor(spec, a), flowColor(spec, b), file)
 end
 
 --- Fill plus border for a region, with border thickness and sides of choice.
@@ -121,57 +171,219 @@ end
 --- gradient fill and leave out any side, e.g. no bottom edge where a portrait
 --- sits flush on the window below it.
 --- opts: fillParent / edgeParent (default `parent`), fillLayer ("BACKGROUND"),
---- fillSublevel, edgeLayer ("BORDER").
+--- fillSublevel, edgeLayer ("BORDER"), onApply(skin) (called after every
+--- paint, resizes included, e.g. to clip things layered on top to skin.radii).
 --- skin:Apply(spec) with spec = { fill, fillEnd, gradient, border, size,
---- top, bottom, left, right }; a nil fill / border hides that element, sides
---- default to shown, size to 1.
+--- top, bottom, left, right, radius, radii }; a nil fill / border hides that
+--- element, sides default to shown, size to 1. radii = { tl, tr, bl, br } sets
+--- each corner's radius; radius is the fallback for a corner radii leaves out
+--- (default 0, square).
+---
+--- Rounded corners: a corner with a radius rounds its fill whatever the border
+--- does. Its border arc is drawn when either of its sides shows, so a border
+--- with one side off curls round the corner and ends there. The fill is drawn
+--- in pieces (see layoutPieces), each painted with its own slice of the
+--- gradient. A border arc is a quarter disc in the border colour with its
+--- inside cut away by a mask, so a see-through fill stays see-through. Pieces
+--- need the region's size (radius clamp, gradient slices), so the skin repaints
+--- itself when a framed region changes size.
 ---@return table skin
 function Widgets.CreateSkin(parent, region, opts)
     opts = opts or {}
     local fillParent = opts.fillParent or parent
     local edgeParent = opts.edgeParent or parent
+    local fillLayer, fillSublevel = opts.fillLayer or "BACKGROUND", opts.fillSublevel
+    local edgeLayer = opts.edgeLayer or "BORDER"
     local skin = {}
-    skin.fill = fillParent:CreateTexture(nil, opts.fillLayer or "BACKGROUND", nil, opts.fillSublevel)
+    skin.fill = fillParent:CreateTexture(nil, fillLayer, nil, fillSublevel)
     skin.fill:SetAllPoints(region)
     skin.edges = {}
     for _, side in ipairs({ "top", "bottom", "left", "right" }) do
-        skin.edges[side] = edgeParent:CreateTexture(nil, opts.edgeLayer or "BORDER")
+        skin.edges[side] = edgeParent:CreateTexture(nil, edgeLayer)
+    end
+    -- Masks cut the inside out of border arcs; without them (test doubles) a
+    -- bordered corner would draw as a solid disc, so it stays square instead.
+    skin.canRoundBorder = edgeParent.CreateMaskTexture ~= nil
+
+    local FILL_PIECES = { "top", "bottom", "fillTL", "fillTR", "fillBL", "fillBR" }
+
+    -- Corner textures are made on first use: most skins never round.
+    local function ensureRoundPieces(self)
+        if self.pieces then return end
+        self.pieces = { corners = {}, arcs = {}, masks = {} }
+        for _, name in ipairs(FILL_PIECES) do
+            self.pieces[name] = fillParent:CreateTexture(nil, fillLayer, nil, fillSublevel)
+        end
+        for _, key in ipairs(CORNER_ORDER) do
+            self.pieces.corners[key] = fillParent:CreateTexture(nil, fillLayer, nil, fillSublevel)
+            if self.canRoundBorder then
+                local arc = edgeParent:CreateTexture(nil, edgeLayer)
+                local mask = edgeParent:CreateMaskTexture()
+                mask:SetTexture(CORNER_HOLE, "CLAMP", "CLAMP")
+                mask:SetAllPoints(arc)
+                arc:AddMaskTexture(mask)
+                self.pieces.arcs[key], self.pieces.masks[key] = arc, mask
+            end
+        end
+    end
+
+    local function hideRoundPieces(self)
+        local p = self.pieces
+        if not p then return end
+        for _, name in ipairs(FILL_PIECES) do p[name]:Hide() end
+        for _, key in ipairs(CORNER_ORDER) do
+            p.corners[key]:Hide()
+            if p.arcs[key] then p.arcs[key]:Hide() end
+        end
+    end
+
+    -- Repaint on resize: the radius clamp and the gradient slices of the
+    -- pieces depend on the region's size. Only rounded skins need it.
+    local function isRounded(spec)
+        if (tonumber(spec.radius) or 0) > 0 then return true end
+        for _, v in pairs(spec.radii or {}) do
+            if (tonumber(v) or 0) > 0 then return true end
+        end
+        return false
+    end
+    if region.HookScript then
+        region:HookScript("OnSizeChanged", function()
+            if skin.lastSpec and isRounded(skin.lastSpec) then skin:Apply(skin.lastSpec) end
+        end)
+    end
+
+    local w, h = 0, 0
+
+    --- Place `tex` by insets from the region's sides. x = { "L" | "R", px }
+    --- measured inward from that side, y = { "T" | "B", px } likewise; anchors
+    --- (not absolute positions) so a piece follows the region between repaints.
+    --- Returns false (and hides it) when the rectangle is empty.
+    local function place(tex, left, top, right, bottom)
+        local x0 = left[1] == "L" and left[2] or w - left[2]
+        local x1 = right[1] == "L" and right[2] or w - right[2]
+        local y0 = top[1] == "T" and top[2] or h - top[2]
+        local y1 = bottom[1] == "T" and bottom[2] or h - bottom[2]
+        if x1 - x0 <= 0 or y1 - y0 <= 0 then tex:Hide() return false end
+        tex:ClearAllPoints()
+        tex:SetPoint("TOPLEFT", region, (top[1] == "T" and "TOP" or "BOTTOM") .. (left[1] == "L" and "LEFT" or "RIGHT"),
+            left[1] == "L" and left[2] or -left[2], top[1] == "T" and -top[2] or top[2])
+        tex:SetPoint("BOTTOMRIGHT", region, (bottom[1] == "T" and "TOP" or "BOTTOM") .. (right[1] == "L" and "LEFT" or "RIGHT"),
+            right[1] == "L" and right[2] or -right[2], bottom[1] == "T" and -bottom[2] or bottom[2])
+        tex:Show()
+        return x0 / w, x1 / w, y0 / h, y1 / h
+    end
+
+    --- The fill as pieces around corners of different radii:
+    ---   [tl][   top strip   ][tr]     top strip: as tall as the larger top corner;
+    ---   [f ]                [f ]      f: fillers under the smaller top corner
+    ---   [        middle         ]     middle: full width
+    ---   [f ]                [f ]
+    ---   [bl][ bottom strip  ][br]
+    local function layoutPieces(self, spec, R, round)
+        local p = self.pieces
+        local topH = math.max(R.tl, R.tr)
+        local botH = math.max(R.bl, R.br)
+        local function paint(tex, file, ...)
+            local x0, x1, y0, y1 = place(tex, ...)
+            if x0 then paintPiece(tex, spec, x0, x1, y0, y1, file) end
+            return x0
+        end
+        paint(self.fill, nil, { "L", 0 }, { "T", topH }, { "R", 0 }, { "B", botH })
+        paint(p.top, nil, { "L", R.tl }, { "T", 0 }, { "R", R.tr }, { "T", topH })
+        paint(p.bottom, nil, { "L", R.bl }, { "B", botH }, { "R", R.br }, { "B", 0 })
+        paint(p.fillTL, nil, { "L", 0 }, { "T", R.tl }, { "L", R.tl }, { "T", topH })
+        paint(p.fillTR, nil, { "R", R.tr }, { "T", R.tr }, { "R", 0 }, { "T", topH })
+        paint(p.fillBL, nil, { "L", 0 }, { "B", botH }, { "L", R.bl }, { "B", R.bl })
+        paint(p.fillBR, nil, { "R", R.br }, { "B", botH }, { "R", 0 }, { "B", R.br })
+        for _, key in ipairs(CORNER_ORDER) do
+            -- The corner square, flush with its two sides
+            local c, tex, r = CORNERS[key], p.corners[key], R[key]
+            local left, right = c.flipX and { "R", r } or { "L", 0 }, c.flipX and { "R", 0 } or { "L", r }
+            local top, bottom = c.flipY and { "B", r } or { "T", 0 }, c.flipY and { "B", 0 } or { "T", r }
+            if paint(tex, round[key] and CORNER or nil, left, top, right, bottom) then
+                if round[key] then cornerCoords(tex, c, 0) else tex:SetTexCoord(0, 1, 0, 1) end
+            end
+        end
     end
 
     function skin:Apply(spec)
         spec = spec or {}
-        if spec.fill then
-            Widgets.SetGradient(self.fill, spec.gradient, spec.fill, spec.gradient and spec.fillEnd or nil)
-            self.fill:Show()
-        else
-            self.fill:Hide()
-        end
-
+        self.lastSpec = spec
         local size = math.max(0, tonumber(spec.size) or 1)
+        local hasBorder = spec.border ~= nil and size > 0
         local shown = {}
         for side in pairs(self.edges) do
-            shown[side] = spec.border ~= nil and size > 0 and spec[side] ~= false
+            shown[side] = hasBorder and spec[side] ~= false
         end
+
+        -- Radii, each clamped to half the shorter side once the size is known
+        -- (so two corners on one side never overlap). A corner whose border
+        -- arc can't be masked stays square.
+        w = region.GetWidth and region:GetWidth() or 0
+        h = region.GetHeight and region:GetHeight() or 0
+        local R, round, anyRound = {}, {}, false
+        local radii = spec.radii or {}
+        for _, key in ipairs(CORNER_ORDER) do
+            local c = CORNERS[key]
+            local r = math.max(0, tonumber(radii[key] or spec.radius) or 0)
+            local needsArc = shown[c.h] or shown[c.v]
+            -- A border thicker than the radius: grow the corner to the
+            -- thickness, so the arc (then without a hole) covers the whole
+            -- corner and the straight edges, which stop at r, don't overlap
+            -- there and double a see-through border.
+            if r > 0 and needsArc then r = math.max(r, size) end
+            if w > 0 and h > 0 then r = math.min(r, w / 2, h / 2) end
+            if needsArc and not self.canRoundBorder then r = 0 end
+            R[key], round[key] = r, r > 0
+            anyRound = anyRound or round[key]
+        end
+        -- Pieces need a known size; until then draw square (the resize hook
+        -- repaints once the region is laid out).
+        if w <= 0 or h <= 0 then
+            anyRound = false
+            for _, key in ipairs(CORNER_ORDER) do R[key], round[key] = 0, false end
+        end
+        -- The radii as drawn, for things layered in the corners (e.g. the
+        -- portrait's shade and nameplate) to match.
+        self.radii = R
+
+        -- Fill
+        if anyRound then ensureRoundPieces(self) end
+        if not spec.fill then
+            self.fill:Hide()
+            hideRoundPieces(self)
+        elseif not anyRound then
+            hideRoundPieces(self)
+            self.fill:ClearAllPoints()
+            self.fill:SetAllPoints(region)
+            paintPiece(self.fill, spec, 0, 1, 0, 1)
+            self.fill:Show()
+        else
+            layoutPieces(self, spec, R, round)
+        end
+
+        -- Border: straight edges stop where a rounded corner's arc takes over.
+        -- Otherwise top and bottom span the full width and left and right fit
+        -- between them, so a translucent border doesn't double up in a corner.
         local e = self.edges
-        -- Top and bottom span the full width; left and right fit between them
-        -- so a translucent border doesn't double up in the corners.
         local topIn = shown.top and size or 0
         local bottomIn = shown.bottom and size or 0
+        local function inset(key, straight) return round[key] and R[key] or straight end
         e.top:ClearAllPoints()
-        e.top:SetPoint("TOPLEFT", region, "TOPLEFT")
-        e.top:SetPoint("TOPRIGHT", region, "TOPRIGHT")
+        e.top:SetPoint("TOPLEFT", region, "TOPLEFT", inset("tl", 0), 0)
+        e.top:SetPoint("TOPRIGHT", region, "TOPRIGHT", -inset("tr", 0), 0)
         e.top:SetHeight(math.max(size, 0.001))
         e.bottom:ClearAllPoints()
-        e.bottom:SetPoint("BOTTOMLEFT", region, "BOTTOMLEFT")
-        e.bottom:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT")
+        e.bottom:SetPoint("BOTTOMLEFT", region, "BOTTOMLEFT", inset("bl", 0), 0)
+        e.bottom:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", -inset("br", 0), 0)
         e.bottom:SetHeight(math.max(size, 0.001))
         e.left:ClearAllPoints()
-        e.left:SetPoint("TOPLEFT", region, "TOPLEFT", 0, -topIn)
-        e.left:SetPoint("BOTTOMLEFT", region, "BOTTOMLEFT", 0, bottomIn)
+        e.left:SetPoint("TOPLEFT", region, "TOPLEFT", 0, -inset("tl", topIn))
+        e.left:SetPoint("BOTTOMLEFT", region, "BOTTOMLEFT", 0, inset("bl", bottomIn))
         e.left:SetWidth(math.max(size, 0.001))
         e.right:ClearAllPoints()
-        e.right:SetPoint("TOPRIGHT", region, "TOPRIGHT", 0, -topIn)
-        e.right:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", 0, bottomIn)
+        e.right:SetPoint("TOPRIGHT", region, "TOPRIGHT", 0, -inset("tr", topIn))
+        e.right:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", 0, inset("br", bottomIn))
         e.right:SetWidth(math.max(size, 0.001))
         for side, tex in pairs(e) do
             if shown[side] then
@@ -181,14 +393,83 @@ function Widgets.CreateSkin(parent, region, opts)
                 tex:Hide()
             end
         end
+
+        -- Border arcs. The hole mask's quarter disc has a radius of half the
+        -- image, so zooming its coordinates to [1 - k, 1] with
+        -- k = 0.5 * r / (r - size) leaves a hole of radius r - size. When the
+        -- border is as thick as the radius there is no hole: the mask then
+        -- shows its far, fully opaque corner.
+        if self.pieces then
+            for _, key in ipairs(CORNER_ORDER) do
+                local arc, mask = self.pieces.arcs[key], self.pieces.masks[key]
+                if arc then
+                    local c, r = CORNERS[key], R[key]
+                    if round[key] and (shown[c.h] or shown[c.v]) then
+                        arc:ClearAllPoints()
+                        arc:SetPoint(c.point, region, c.point)
+                        arc:SetSize(r, r)
+                        arc:SetTexture(CORNER)
+                        cornerCoords(arc, c, 0)
+                        arc:SetVertexColor(rgba(spec.border))
+                        local inner = r - size
+                        if inner > 0 then
+                            cornerCoords(mask, c, 1 - 0.5 * r / inner)
+                        else
+                            mask:SetTexCoord(0, 0.25, 0, 0.25)
+                        end
+                        arc:Show()
+                    else
+                        arc:Hide()
+                    end
+                end
+            end
+        end
+        if opts.onApply then opts.onApply(self) end
     end
 
     function skin:Hide()
+        self.lastSpec = nil   -- keeps the resize hook from showing it again
         self.fill:Hide()
         for _, tex in pairs(self.edges) do tex:Hide() end
+        hideRoundPieces(self)
     end
 
     return skin
+end
+
+--- Clip `tex` to rounded corners of `region`: one mask per corner, a quarter
+--- disc of that corner's radius placed in the region's corner. CLAMP repeats
+--- the image's opaque inner edge beyond the mask, so each mask only cuts its
+--- own corner, and a texture with several masks shows where all of them do.
+--- For things layered over a rounded skin (pass skin.radii) that are shorter
+--- than the radius, which a skin of their own could not round to match.
+--- radii = { tl, tr, bl, br }; a missing or 0 radius leaves that corner alone.
+--- maskParent is the frame the masks are made on (the texture's own frame).
+function Widgets.ClipToCorners(tex, maskParent, region, radii)
+    if not (maskParent.CreateMaskTexture and tex.AddMaskTexture) then return end
+    tex._clnCornerMasks = tex._clnCornerMasks or {}
+    local masks = tex._clnCornerMasks
+    radii = radii or {}
+    for _, key in ipairs(CORNER_ORDER) do
+        local r = tonumber(radii[key]) or 0
+        local m = masks[key]
+        if r > 0 then
+            if not m then
+                m = { mask = maskParent:CreateMaskTexture() }
+                m.mask:SetTexture(CORNER, "CLAMP", "CLAMP")
+                masks[key] = m
+            end
+            local c = CORNERS[key]
+            m.mask:ClearAllPoints()
+            m.mask:SetPoint(c.point, region, c.point)
+            m.mask:SetSize(r, r)
+            cornerCoords(m.mask, c, 0)
+            if not m.added then tex:AddMaskTexture(m.mask); m.added = true end
+        elseif m and m.added then
+            tex:RemoveMaskTexture(m.mask)
+            m.added = false
+        end
+    end
 end
 
 function Widgets.PlayClick(on)

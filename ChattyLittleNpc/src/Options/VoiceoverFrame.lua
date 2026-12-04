@@ -1,5 +1,6 @@
 -- Options/VoiceoverFrame.lua - Voiceover window behaviour and queue.
--- Its look (style, colours) is on the Customize tab: Options/Customize.lua.
+-- Its style is on the Customize tab (Options/Customize.lua); colours and
+-- shapes are in the Frame Designer (ChattyLittleNpc_Tools/FrameDesigner.lua).
 
 ---@class ChattyLittleNpc
 local CLN = _G.ChattyLittleNpc

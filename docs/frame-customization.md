@@ -5,7 +5,7 @@ The voiceover frame (in code `ReplayFrame`: the NPC portrait plus the playback q
 
 | Group | File | What it sets |
 |-------|------|--------------|
-| Appearance (`FrameAppearance`) | `ChattyLittleNpc/src/Options/Customize.lua` | frame style, colour + opacity overrides for that style, and the **Open Frame Designer** button |
+| Appearance (`FrameAppearance`) | `ChattyLittleNpc/src/Options/Customize.lua` | frame style and the **Open Frame Designer** button |
 | Frame Layout (`FrameLayout`) | `ChattyLittleNpc/src/Options/FrameLayout.lua` | Edit Mode, text size, scale, portrait height/position, docking, exact X/Y position, play button |
 
 The **Display** tab keeps the behaviour settings (enable, compact mode, combat hide, idle fade, badges,
@@ -14,9 +14,16 @@ history), subtitles and the model renderer.
 ## Colour overrides
 
 A frame style (`ReplayFrame/FrameStyles.lua`, `STYLES`) is a table of colours and shape/behaviour
-flags. The player may override only the colour fields listed in `ReplayFrame.FrameStyleColorKeys`;
-`Options/Customize.lua` builds one swatch per entry, so adding a colourable field means adding it to
-that list (and making `ApplyFrameStyle` / the row and progress helpers read it from the style).
+flags. The player may override only the colour fields listed in `ReplayFrame.FrameStyleColorKeys`, all
+of them in the Frame Designer: the fill and border keys in the part sections (`FrameStyleParts`), the
+rest in Text & Rows. Adding a colourable field means adding it to that list, placing it in the designer,
+and making `ApplyFrameStyle` / the row and progress helpers read it from the style.
+
+**Decision (2026-12-04): colours only in the Frame Designer.** The Customize tab used to list every
+colour as well; with the designer covering all of them (with a live preview), that list was a duplicate
+and was removed. The tab keeps the style picker and the button that opens the designer. The designer is
+in the load-on-demand ChattyLittleNpc_Tools addon, so a player who disables that addon can't change
+colours (the saved ones still apply).
 
 Saved per profile:
 
@@ -86,6 +93,7 @@ profile.frameStyleParts = {
 |-------|---------|---------|
 | `gradient` | nil (solid) | `"down"`, `"up"`, `"right"`, `"left"`: the way the fill colour flows into `gradientEnd` |
 | `gradientEnd` | fill colour at alpha 0 | where the gradient ends |
+| `cornerTopLeft` / `cornerTopRight` / `cornerBottomLeft` / `cornerBottomRight` | 0 (square) | that corner's radius in px (designer slider 0–24), capped at half the shorter side |
 | `borderSize` | 1 | edge thickness in px; 0 hides it |
 | `borderTop` / `borderBottom` / `borderLeft` / `borderRight` | true | draw that side |
 
@@ -101,6 +109,42 @@ sides, no gradient). `Widgets.SetGradient` uses `Texture:SetGradient(orientation
 listed in both the Retail 12.1.0 and the Forever 1.60.1 API exports (its min end is the bottom or left),
 with the pre-10.0 `SetGradientAlpha` as a fallback. A solid fill is the same call with one colour, so a
 texture never keeps an old gradient.
+
+**Rounded corners.** Each corner has its own radius (decision 2026-12-04: one slider per corner, because
+one radius for all four rounded corners the player wanted square, e.g. where the portrait meets the
+window). A corner with a radius always rounds its fill. Its border arc is drawn when either of its two
+sides shows, so with one side off the border curves round the corner and ends there. Then:
+
+- The fill is drawn in pieces: four corner squares (a quarter disc where the corner rounds), a top strip
+  between the top corners as tall as the larger of them, filler pieces under the smaller one, the same at
+  the bottom, and a full-width middle band. Pieces are anchored by insets from the region's sides. Each
+  piece gets its slice of the gradient (colour at its start and end along the flow), so they read as one
+  surface.
+- A rounded border corner is a quarter disc in the border colour with a mask cutting away its inside, so a
+  see-through fill stays see-through. Straight edges stop where the arc starts.
+- Textures: `ChattyLittleNpc/Media/RoundCorner.png` (quarter disc) and `RoundCornerHole.png` (the mask:
+  opaque except a quarter disc of half the image's size). `tools/make_corner_textures.py` makes both; they
+  are white, and vertex colour gives every colour. The other three corners mirror the image with texture
+  coordinates.
+- Hole size: the mask's coordinates are zoomed to `[1 - k, 1]` with `k = 0.5 * r / (r - thickness)`, which
+  leaves a hole of radius `r - thickness`. Coordinates past the image edge repeat its opaque edge pixels
+  (`CLAMP`), which is why the hole is only half the image. A border as thick as the radius uses the mask's
+  far, opaque corner: no hole.
+- Pieces depend on the region's size (the radius cap, gradient slices), so a rounded skin repaints on
+  `OnSizeChanged`. Until the region has a size it draws square. Corner pieces are only created the first
+  time a skin rounds.
+- Masks and texture coordinates on masks are listed for `MaskTexture` in both the Retail 12.1.0 and the
+  Forever 1.60.1 exports. Without `CreateMaskTexture` a bordered corner stays square rather than drawing
+  a solid disc.
+- Things layered in the portrait's corners (the shade, the letterbox bars, the nameplate strip and the
+  progress bar) are clipped to its radii by `Widgets.ClipToCorners`: per corner, a mask of the
+  `RoundCorner` quarter disc sized to the radius and placed in the portrait's corner. `CLAMP` repeats the
+  image's opaque inner edge past the mask, so each mask only cuts its own corner. Masks, not skins of their
+  own, because a strip shorter than the radius (a 10 px bar in a 16 px corner) isn't a rounded rectangle.
+  The portrait skin's `onApply` callback (`_ClipPortraitOverlays`) re-clips after every paint, resizes
+  included, using `skin.radii` (the radii as drawn: clamped and grown to the border).
+- The NPC model is a 3D scene: masks only apply to textures and frames clip to rectangles, so it can't be
+  rounded. A model that reaches the bottom (the bust framing pushes it down) covers the bottom corners.
 
 **Gap.** `portraitGap` (px, 0–40, default 2, the old fixed value) is the space `AnchorModelContainer`
 leaves between a docked portrait and the window. With 0 the two touch, so e.g. a portrait without a
