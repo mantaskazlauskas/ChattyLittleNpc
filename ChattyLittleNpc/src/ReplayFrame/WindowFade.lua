@@ -460,7 +460,7 @@ function ReplayFrame:_IdleFadeTick()
     -- counts as playing, or the timer can hide the frame just before the line
     -- starts and it pops straight back in
     local playbackPending = CLN._playbackPendingAt and (GetTime() - CLN._playbackPendingAt) < 1.0
-    if isPlaying or playbackPending or self._editMode or self._blizzardEditMode then
+    if isPlaying or playbackPending or self._editMode or self._blizzardEditMode or (self.IsPreviewActive and self:IsPreviewActive()) then
         -- Always keep the idle timer fresh while playing so that the idle
         -- countdown starts from the moment playback ends, not from whenever
         -- UpdateVisibility last fired (which could be the start of a long VO).

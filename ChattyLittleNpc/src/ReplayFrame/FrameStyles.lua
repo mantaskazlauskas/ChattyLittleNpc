@@ -14,7 +14,6 @@ local ReplayFrame = CLN.ReplayFrame
 -- high-contrast mode).
 -- ============================================================================
 
-local WHITE  = "Interface\\Buttons\\WHITE8X8"
 local CIRCLE = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
 local NAME_FONT = "Fonts\\MORPHEUS.TTF"
 
@@ -112,15 +111,15 @@ local function rgba(c) return c[1], c[2], c[3], c[4] or 1 end
 -- lists them. Only colour fields: shapes and behaviour stay with the style.
 ReplayFrame.FrameStyleColorKeys = {
     { key = "frameBg",        label = "Window Background",     desc = "Fill behind the queue list. Lower the opacity for a see-through window." },
-    { key = "frameBorder",    label = "Window Border",         desc = "1px edge around the window. Only drawn while the window has a background." },
+    { key = "frameBorder",    label = "Window Border",         desc = "Edge around the window. Thickness and which sides are drawn are set in the Frame Designer." },
     { key = "portraitBg",     label = "Portrait Background",   desc = "Fill behind the NPC model." },
-    { key = "portraitBorder", label = "Portrait Border",       desc = "1px edge around the NPC portrait." },
+    { key = "portraitBorder", label = "Portrait Border",       desc = "Edge around the NPC portrait. Thickness and sides: Frame Designer." },
     { key = "headerColor",    label = "Header Text",           desc = "Colour of the window title." },
     { key = "divider",        label = "Header Divider",        desc = "Line under the window title." },
     { key = "accent",         label = "Accent",                desc = "Progress bars, the playing-row marker, the nameplate tab and the Cinematic name." },
     { key = "rowTint",        label = "Playing Row Highlight", desc = "Fill behind the queue entry that is playing." },
     { key = "subtitleBg",     label = "Subtitle Background",   desc = "Fill behind the subtitle box." },
-    { key = "subtitleBorder", label = "Subtitle Border",       desc = "1px edge around the subtitle box." },
+    { key = "subtitleBorder", label = "Subtitle Border",       desc = "Edge around the subtitle box. Thickness and sides: Frame Designer." },
 }
 
 local TRANSPARENT = { 0, 0, 0, 0 }
@@ -155,6 +154,19 @@ function ReplayFrame:GetFrameStyle()
     end
     merged, mergedKey, mergedSrc, mergedDirty = m, key, over, false
     return m
+end
+
+--- Switch the frame style ("minimal", "panel", "cinematic") and repaint.
+function ReplayFrame:SetFrameStyleKey(key)
+    CLN.db.profile.frameStyle = STYLES[key] and key or "minimal"
+    self:ApplyFrameStyle()
+end
+
+--- Style choices for a dropdown: values table and display order.
+function ReplayFrame:GetFrameStyleChoices()
+    local values = {}
+    for key, style in pairs(STYLES) do values[key] = style.label end
+    return values, ReplayFrame.FrameStyleOrder
 end
 
 --- The colour in effect for `colorKey` in the active style (r, g, b, a).
@@ -197,6 +209,143 @@ function ReplayFrame:ResetFrameStyleColors()
     self:ApplyFrameStyle(true)
 end
 
+-- ----------------------------------------------------------------------------
+-- Part shapes (Frame Designer)
+-- profile.frameStyleParts = { [styleKey] = { [partKey] = { [field] = value } } }
+-- Per style, like the colours and for the same reason. A part's fill and
+-- border colours stay in frameStyleColors (the keys below); this holds what a
+-- colour can't say: gradient, border thickness and which sides are drawn.
+-- ----------------------------------------------------------------------------
+
+-- The painted parts, in the order the Frame Designer lists them.
+ReplayFrame.FrameStyleParts = {
+    { key = "window",   label = "Queue Window", fill = "frameBg",    border = "frameBorder" },
+    { key = "portrait", label = "NPC Portrait", fill = "portraitBg", border = "portraitBorder" },
+    { key = "subtitle", label = "Subtitles",    fill = "subtitleBg", border = "subtitleBorder" },
+}
+
+-- Field defaults when neither the player nor the style sets one. A style may
+-- set its own in STYLES[key].parts[partKey]. gradient: nil = solid fill, else
+-- "down" / "up" / "right" / "left" (the way the fill colour flows into
+-- gradientEnd). gradientEnd nil = the fill colour fading to transparent.
+local PART_DEFAULTS = {
+    gradient     = nil,
+    gradientEnd  = nil,
+    borderSize   = 1,
+    borderTop    = true,
+    borderBottom = true,
+    borderLeft   = true,
+    borderRight  = true,
+}
+ReplayFrame.FramePartDefaults = PART_DEFAULTS
+
+local function partInfo(partKey)
+    for _, p in ipairs(ReplayFrame.FrameStyleParts) do
+        if p.key == partKey then return p end
+    end
+end
+
+local function partOverridesFor(styleKey, partKey)
+    local all = CLN.db.profile.frameStyleParts
+    local style = type(all) == "table" and all[styleKey] or nil
+    return type(style) == "table" and style[partKey] or nil
+end
+
+--- One part field in effect for the active style: player override, else the
+--- style's own, else PART_DEFAULTS.
+function ReplayFrame:GetFramePartSetting(partKey, field)
+    local key = activeStyleKey()
+    local over = partOverridesFor(key, partKey)
+    if over and over[field] ~= nil then return over[field] end
+    local own = STYLES[key].parts and STYLES[key].parts[partKey]
+    if own and own[field] ~= nil then return own[field] end
+    return PART_DEFAULTS[field]
+end
+
+function ReplayFrame:IsFramePartSettingDefault(partKey, field)
+    local over = partOverridesFor(activeStyleKey(), partKey)
+    return not (over and over[field] ~= nil)
+end
+
+--- Set one part field for the active style; value = nil removes the override.
+--- Copy-on-write at every level, as for the colours.
+function ReplayFrame:SetFramePartSetting(partKey, field, value)
+    local styleKey = activeStyleKey()
+    local all = {}
+    for k, v in pairs(CLN.db.profile.frameStyleParts or {}) do all[k] = v end
+    local style = {}
+    for k, v in pairs(all[styleKey] or {}) do style[k] = v end
+    local part = {}
+    for k, v in pairs(style[partKey] or {}) do part[k] = v end
+    part[field] = value
+    style[partKey] = next(part) and part or nil
+    all[styleKey] = next(style) and style or nil
+    CLN.db.profile.frameStyleParts = all
+    self:ApplyFrameStyle(true)
+end
+
+--- Drop every shape override of one part in the active style (its colours
+--- are separate: SetFrameStyleColor).
+function ReplayFrame:ResetFramePart(partKey)
+    local styleKey = activeStyleKey()
+    local all = {}
+    for k, v in pairs(CLN.db.profile.frameStyleParts or {}) do all[k] = v end
+    local style = {}
+    for k, v in pairs(all[styleKey] or {}) do style[k] = v end
+    style[partKey] = nil
+    all[styleKey] = next(style) and style or nil
+    CLN.db.profile.frameStyleParts = all
+    self:ApplyFrameStyle(true)
+end
+
+--- What Widgets skin:Apply needs to paint a part in the active style.
+function ReplayFrame:GetFramePartSpec(partKey)
+    local info = partInfo(partKey)
+    if not info then return {} end
+    local s = self:GetFrameStyle()
+    local fill = s[info.fill]
+    local gradient = self:GetFramePartSetting(partKey, "gradient")
+    local gradientEnd = self:GetFramePartSetting(partKey, "gradientEnd")
+    if gradient and fill and not gradientEnd then
+        gradientEnd = { fill[1], fill[2], fill[3], 0 }
+    end
+    return {
+        fill     = fill,
+        gradient = gradient,
+        fillEnd  = gradientEnd,
+        border   = s[info.border],
+        size     = self:GetFramePartSetting(partKey, "borderSize"),
+        top      = self:GetFramePartSetting(partKey, "borderTop"),
+        bottom   = self:GetFramePartSetting(partKey, "borderBottom"),
+        left     = self:GetFramePartSetting(partKey, "borderLeft"),
+        right    = self:GetFramePartSetting(partKey, "borderRight"),
+    }
+end
+
+--- Everything the player changed in the active style (colours and part
+--- shapes) back to the style's own.
+function ReplayFrame:ResetFrameStyle()
+    local styleKey = activeStyleKey()
+    local all = {}
+    for k, v in pairs(CLN.db.profile.frameStyleParts or {}) do
+        if k ~= styleKey then all[k] = v end
+    end
+    CLN.db.profile.frameStyleParts = all
+    self:ResetFrameStyleColors() -- also re-applies the style
+end
+
+-- ----------------------------------------------------------------------------
+-- Layout shared by every style
+-- ----------------------------------------------------------------------------
+
+--- Pixels between the docked portrait and the window; 0 = touching, so a
+--- portrait without a bottom border sits on the window's top border.
+function ReplayFrame:GetPortraitGap()
+    local gap = tonumber(CLN.db.profile.portraitGap)
+    if not gap then return 2 end
+    return math.max(0, math.min(40, gap))
+end
+
 --- The shot the portrait uses: the style's region, except that a side-docked
 --- (tall, narrow) portrait swaps the waist-up "bust" for "side" (head to waist,
 --- narrow width fit) so the model isn't shrunk to fit the narrow width.
@@ -231,6 +380,36 @@ function ReplayFrame:GetShotTuning(shot, bodyType)
     return shot and ((saved and saved[shot]) or defaults[shot]) or nil
 end
 
+--- Save the camera tuning for a shot key ("bust" or "bust:tall_humanoid");
+--- nil or an empty table drops it, back to the default. Copy-on-write: the
+--- profile accessor can hand back the shared defaults table.
+--- Used by the Portrait Tuner and the Frame Designer.
+function ReplayFrame:SetShotTuning(key, values)
+    local all = {}
+    for k, v in pairs(CLN.db.profile.portraitShotTuning or {}) do all[k] = v end
+    local t = nil
+    if type(values) == "table" and next(values) then
+        t = {}
+        for k, v in pairs(values) do t[k] = v end
+    end
+    all[key] = t
+    CLN.db.profile.portraitShotTuning = all
+    self:RefitPortrait()
+end
+
+--- Drop every saved shot tuning.
+function ReplayFrame:ResetShotTuning()
+    CLN.db.profile.portraitShotTuning = {}
+    self:RefitPortrait()
+end
+
+--- Re-frame the live portrait so a camera change shows right away.
+function ReplayFrame:RefitPortrait()
+    if self.NpcModelFrame and self.NpcModelFrame:IsShown() and self.ApplyDefaultFit then
+        self:ApplyDefaultFit(nil)
+    end
+end
+
 -- ----------------------------------------------------------------------------
 -- Small drawing helpers
 -- ----------------------------------------------------------------------------
@@ -256,17 +435,6 @@ local function showBorder(lines, color)
         else
             t:Hide()
         end
-    end
-end
-
---- Vertical gradient from `bottom` to `top` color; both client APIs, no-op if neither.
-local function setVerticalGradient(tex, bottom, top)
-    tex:SetTexture(WHITE)
-    if CreateColor and tex.SetGradient then
-        if pcall(tex.SetGradient, tex, "VERTICAL", CreateColor(rgba(bottom)), CreateColor(rgba(top))) then return end
-    end
-    if tex.SetGradientAlpha then
-        pcall(tex.SetGradientAlpha, tex, "VERTICAL", bottom[1], bottom[2], bottom[3], bottom[4], top[1], top[2], top[3], top[4])
     end
 end
 
@@ -305,12 +473,25 @@ end
 
 function ReplayFrame:_EnsureStyleFrameBg()
     if self._styleFrameBg or not self.DisplayFrame then return self._styleFrameBg end
-    local bg = CreateFrame("Frame", nil, self.DisplayFrame, "BackdropTemplate")
+    local bg = CreateFrame("Frame", nil, self.DisplayFrame)
     bg:SetAllPoints(self.DisplayFrame)
     bg:SetFrameLevel(self.DisplayFrame:GetFrameLevel())
     bg:EnableMouse(false)
+    bg.skin = Widgets.CreateSkin(bg, bg)
     self._styleFrameBg = bg
     return bg
+end
+
+--- The subtitle box is a BackdropTemplate frame from UI.lua; its backdrop is
+--- cleared once and a skin paints it instead (gradient, border sides).
+function ReplayFrame:_EnsureSubtitleSkin()
+    local f = self.SubtitleFrame
+    if not f then return nil end
+    if not f._clnSkin then
+        if f.SetBackdrop then f:SetBackdrop(nil) end
+        f._clnSkin = Widgets.CreateSkin(f, f)
+    end
+    return f._clnSkin
 end
 
 function ReplayFrame:_EnsurePortraitDeco()
@@ -318,9 +499,6 @@ function ReplayFrame:_EnsurePortraitDeco()
     if self._portraitDeco or not container then return self._portraitDeco end
 
     local deco = {}
-    -- Background behind the model (container's own texture draws under its children)
-    deco.bg = container:CreateTexture(nil, "BACKGROUND", nil, -7)
-    deco.bg:SetAllPoints(container)
 
     -- Overlay above the model for borders, bars, nameplate and progress
     local over = CreateFrame("Frame", nil, container)
@@ -331,13 +509,17 @@ function ReplayFrame:_EnsurePortraitDeco()
     over._clnStyleOverlay = true
     deco.over = over
 
-    deco.border = makeBorder(over, over, "BORDER")
+    -- Fill behind the model (the container's own texture draws under its
+    -- children) and the border on the overlay above it
+    deco.skin = Widgets.CreateSkin(container, container, {
+        fillParent = container, fillSublevel = -7, edgeParent = over,
+    })
 
     deco.shade = over:CreateTexture(nil, "BACKGROUND")
     deco.shade:SetPoint("BOTTOMLEFT", over, "BOTTOMLEFT")
     deco.shade:SetPoint("BOTTOMRIGHT", over, "BOTTOMRIGHT")
     deco.shade:SetHeight(48)
-    setVerticalGradient(deco.shade, { 0, 0, 0, 0.55 }, { 0, 0, 0, 0 })
+    Widgets.SetGradient(deco.shade, "up", { 0, 0, 0, 0.55 }, { 0, 0, 0, 0 })
 
     deco.barTop = over:CreateTexture(nil, "ARTWORK")
     deco.barTop:SetPoint("TOPLEFT", over, "TOPLEFT")
@@ -489,15 +671,13 @@ function ReplayFrame:ApplyFrameStyle(colorsOnly)
     if not self.DisplayFrame then return end
     local s = self:GetFrameStyle()
 
-    -- Conversation frame background
+    -- Conversation frame background and border. The border no longer needs a
+    -- background: Minimal with only a border colour set draws just the edge.
     local bg = self:_EnsureStyleFrameBg()
     if bg then
-        if s.frameBg then
-            Widgets.ApplyBackdrop(bg, s.frameBg, s.frameBorder or { 0, 0, 0, 0 })
-            bg:Show()
-        else
-            bg:Hide()
-        end
+        local spec = self:GetFramePartSpec("window")
+        bg.skin:Apply(spec)
+        bg:SetShown(spec.fill ~= nil or spec.border ~= nil)
     end
 
     -- Header title, divider and icon buttons
@@ -512,21 +692,14 @@ function ReplayFrame:ApplyFrameStyle(colorsOnly)
     end
 
     -- Subtitle box
-    if self.SubtitleFrame and self.SubtitleFrame.SetBackdrop then
-        Widgets.ApplyBackdrop(self.SubtitleFrame, s.subtitleBg, s.subtitleBorder or { 0, 0, 0, 0 })
-    end
+    local subtitleSkin = self:_EnsureSubtitleSkin()
+    if subtitleSkin then subtitleSkin:Apply(self:GetFramePartSpec("subtitle")) end
 
     -- Portrait decoration
     local deco = self:_EnsurePortraitDeco()
     if deco then
         deco.over:Show()
-        if s.portraitBg then
-            deco.bg:SetColorTexture(rgba(s.portraitBg))
-            deco.bg:Show()
-        else
-            deco.bg:Hide()
-        end
-        showBorder(deco.border, s.portraitBorder)
+        deco.skin:Apply(self:GetFramePartSpec("portrait"))
         deco.shade:SetShown(s.portraitShade and true or false)
         deco.barTop:SetShown(s.letterbox and true or false)
         deco.barBottom:SetShown(s.letterbox and true or false)

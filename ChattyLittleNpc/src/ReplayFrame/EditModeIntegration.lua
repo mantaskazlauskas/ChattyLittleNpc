@@ -30,20 +30,6 @@ local function getModules()
     if not em then return nil end
     return em.Registry, em.Persistence, em.ImportExport, em.OverlayFactory
 end
-local function clearSamplesAndPreview(self)
-    if self._previewModel and ReplayFrame.NpcModelFrame then ReplayFrame.NpcModelFrame:Hide(); self._previewModel = nil end
-    if self._previewModelContainer and ReplayFrame.ModelContainer then
-        ReplayFrame._hasValidModel = false
-        ReplayFrame.ModelContainer:Hide()
-        self._previewModelContainer = nil
-    end
-    if ReplayFrame and ReplayFrame._editModeSamples then
-        ReplayFrame._editModeSamples = nil
-        if ReplayFrame.SetQueueData and ReplayFrame.BuildQueueEntries then ReplayFrame:SetQueueData(ReplayFrame:BuildQueueEntries()) end
-        if ReplayFrame.ApplyQueueTextScale then ReplayFrame:ApplyQueueTextScale() end
-        logDebug("Cleared sample queue entries after hiding overlay")
-    end
-end
 function Integration:GetActiveLayoutName()
     local _, Persistence = getModules()
     if not hasAPI or not Persistence then return nil end
@@ -132,44 +118,22 @@ function Integration:UpdateLayoutBadge()
     if not hasAPI or not Registry or not OverlayFactory then return end
     Registry:ForEach(function(_, controller) OverlayFactory:RefreshVisuals(controller) end)
 end
+-- Sample queue rows and the preview model live in Preview.lua, shared with the
+-- Frame Designer; Edit Mode is one preview owner.
 function Integration:InjectSampleDataIfNeeded()
-    if not ReplayFrame or not ReplayFrame.SetQueueData then return end
-    local realCount = (CLN.questsQueue and #CLN.questsQueue or 0)
-    local playing = CLN.VoiceoverPlayer.currentlyPlaying
-    if realCount > 0 or playing or ReplayFrame._editModeSamples then return end
-    local samples = {
-        { isPlaying = true, label = "[Now Playing] Sample: The Fallen Watcher", tooltip = "Sample active narration" },
-        { label = "Camp Torchlighting", tooltip = "Sample queued quest #1" },
-        { label = "A Delicate Delivery", tooltip = "Sample queued quest #2" },
-        { label = "Secrets in the Dust", tooltip = "Sample queued quest #3" },
-        { label = "Tide of Shadows", tooltip = "Sample queued quest #4" },
-    }
-    ReplayFrame._editModeSamples = samples
-    ReplayFrame:SetQueueData(samples)
-    if ReplayFrame.ApplyQueueTextScale then ReplayFrame:ApplyQueueTextScale() end
+    if ReplayFrame._InjectPreviewSamples then ReplayFrame:_InjectPreviewSamples() end
 end
 function Integration:ShowOverlay()
     if not hasAPI then return end
     local Registry, _, _, OverlayFactory = getModules()
     if not Registry or not OverlayFactory then return end
     Registry:ForEach(function(_, controller) OverlayFactory:Show(controller) end)
-    self:InjectSampleDataIfNeeded()
-    if ReplayFrame.ModelContainer and not ReplayFrame.ModelContainer:IsShown() then
-        self._previewModelContainer = true
-        ReplayFrame._hasValidModel = true
-        ReplayFrame.ModelContainer:Show()
-        if ReplayFrame.NpcModelFrame and not ReplayFrame.NpcModelFrame:IsShown() then
-            self._previewModel = true
-            ReplayFrame.NpcModelFrame:Show()
-            pcall(function() if ReplayFrame.NpcModelFrame.SetUnit then ReplayFrame.NpcModelFrame:SetUnit("player") end end)
-        end
-        if ReplayFrame.LayoutModelArea and ReplayFrame.DisplayFrame then ReplayFrame:LayoutModelArea(ReplayFrame.DisplayFrame) end
-    end
+    ReplayFrame:BeginPreview("editmode")
 end
 function Integration:HideOverlay()
     local Registry, _, _, OverlayFactory = getModules()
     if Registry and OverlayFactory then Registry:ForEach(function(_, controller) OverlayFactory:Hide(controller) end) end
-    clearSamplesAndPreview(self)
+    ReplayFrame:EndPreview("editmode")
 end
 Integration.overlay = {
     SetSelected = function(_, selected)
@@ -222,7 +186,8 @@ function Integration:Init()
             self:HideOverlay()
             if ReplayFrame._editPanel and ReplayFrame._editPanel:IsShown() then ReplayFrame._editPanel:Hide() end
             if ReplayFrame.DisplayFrame then
-                ReplayFrame._forceShow = false
+                -- Another preview owner (Frame Designer) still needs the frame up
+                if not ReplayFrame:IsPreviewActive() then ReplayFrame._forceShow = false end
                 -- Back to the normal rules: the frame stays up and idle-fades.
                 -- Hiding it here made it pop back in on the next queue/playback update.
                 if not ReplayFrame._manualEdit then ReplayFrame:UpdateDisplayFrameState() end

@@ -451,7 +451,7 @@ function ReplayFrame:FSM_Tick()
     end
 
     -- Late hide if nothing resumed
-    local editPreviewActive = self._editMode or self._blizzardEditMode
+    local editPreviewActive = self._editMode or self._blizzardEditMode or (self.IsPreviewActive and self:IsPreviewActive())
     if (not editPreviewActive) and (not playing) and fsm.hideAt and now() >= fsm.hideAt then
         fsm.hideAt = nil
         if self.ModelContainer then self.ModelContainer:Hide() end

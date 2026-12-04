@@ -491,6 +491,9 @@ function ReplayFrame:BuildQueueEntries()
     local entries = {}
     local player = CLN.VoiceoverPlayer
     local displayEntries = (player and player.GetDisplayEntries and player:GetDisplayEntries()) or {}
+    -- Preview (Edit Mode, Frame Designer): keep showing the sample rows while
+    -- the real queue is empty; every list rebuild comes through here
+    if self._previewSamples and #displayEntries == 0 then return self._previewSamples end
 
     for _, item in ipairs(displayEntries) do
         local npcName = self:GetNpcNameById(item.npcId)

@@ -45,6 +45,10 @@ local defaults = {
         -- Customize tab colour overrides, per style: { [style] = { [colorKey] = { r, g, b, a } } }.
         -- Written copy-on-write by ReplayFrame/FrameStyles.lua; see docs/frame-customization.md
         frameStyleColors = {},
+        -- Frame Designer part shapes, per style: { [style] = { [part] = { [field] = value } } }
+        -- (gradient, border thickness and sides); see docs/frame-customization.md
+        frameStyleParts = {},
+        portraitGap = 2,        -- px between the docked portrait and the window; 0 = flush
         portraitPosition = "above",
         idleFadeDelay = 10,     -- seconds before frame fades to idle opacity
         idleFadeOpacity = 0.1,  -- target opacity when idle (0 = invisible, 1 = fully opaque)

@@ -236,6 +236,34 @@ function ReplayFrame:SetPortraitStripHeight(h)
     end
 end
 
+-- Setters shared by the settings window (Frame Layout) and the Frame Designer,
+-- so neither reaches into the other's option tables.
+
+--- Portrait height for Above/Below (px); re-docks so it shows right away.
+function ReplayFrame:SetPortraitHeight(value)
+    CLN.db.profile.npcModelFrameHeight = value
+    self.npcModelFrameHeight = value
+    if self.ModelContainer then self.ModelContainer:SetHeight(value) end
+    if self.NpcModelFrame then self.NpcModelFrame:SetHeight(value) end
+    if self.LayoutModelArea and self.DisplayFrame then self:LayoutModelArea(self.DisplayFrame) end
+end
+
+--- Side of the window the portrait docks to: "above", "below", "left", "right".
+function ReplayFrame:SetPortraitPosition(pos)
+    CLN.db.profile.portraitPosition = pos
+    if self.LayoutModelArea and self.DisplayFrame then
+        self:LayoutModelArea(self.DisplayFrame)
+        -- Re-frame for the new portrait shape
+        if self._hasValidModel and self.ApplyDefaultFit then self:ApplyDefaultFit() end
+    end
+end
+
+--- Space between portrait and window (px, 0 = flush).
+function ReplayFrame:SetPortraitGap(gap)
+    CLN.db.profile.portraitGap = gap
+    if self.LayoutModelArea and self.DisplayFrame then self:LayoutModelArea(self.DisplayFrame) end
+end
+
 -- Dock the portrait container to the conversation window on the chosen side.
 -- Above/below span the window's width at the saved portrait height; left/right
 -- match the window's height, with a width of 80% of it (re-run on resize).
@@ -250,26 +278,28 @@ function ReplayFrame:AnchorModelContainer(container, frame)
     -- Above/below: the style may need a taller box than the saved height
     -- (not saved back, so other styles keep the user's Portrait Height)
     local stripH = math.max(h, self:GetPortraitMinHeight())
+    -- Space between portrait and window (Frame Designer; 0 = flush)
+    local gap = self.GetPortraitGap and self:GetPortraitGap() or 2
     container:ClearAllPoints()
     if pos == "below" then
-        container:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 0, -2)
-        container:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", 0, -2)
+        container:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 0, -gap)
+        container:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", 0, -gap)
         container:SetHeight(stripH)
     elseif pos == "left" or pos == "right" then
         local fh = frame:GetHeight() or h
         if fh <= 0 then fh = h end
         local w = math.floor(math.max(90, math.min(280, fh * 0.8)) + 0.5)
         if pos == "left" then
-            container:SetPoint("TOPRIGHT", frame, "TOPLEFT", -2, 0)
-            container:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", -2, 0)
+            container:SetPoint("TOPRIGHT", frame, "TOPLEFT", -gap, 0)
+            container:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", -gap, 0)
         else
-            container:SetPoint("TOPLEFT", frame, "TOPRIGHT", 2, 0)
-            container:SetPoint("BOTTOMLEFT", frame, "BOTTOMRIGHT", 2, 0)
+            container:SetPoint("TOPLEFT", frame, "TOPRIGHT", gap, 0)
+            container:SetPoint("BOTTOMLEFT", frame, "BOTTOMRIGHT", gap, 0)
         end
         container:SetWidth(w)
     else
-        container:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 0, 2)
-        container:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, 2)
+        container:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 0, gap)
+        container:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, gap)
         container:SetHeight(stripH)
     end
 end

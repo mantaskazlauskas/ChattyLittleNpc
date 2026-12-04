@@ -1,6 +1,6 @@
 ## Interface: 120107, 120105, 50504, 40402, 30405, 20506, 16001, 11509
 ## Title: Chatty Little NPC - Tools
-## Notes: Portrait camera, book & letter model, logs and model inspection windows. Loaded by Chatty Little NPC when one of them is opened.
+## Notes: Frame designer, portrait camera, book & letter model, logs and model inspection windows. Loaded by Chatty Little NPC when one of them is opened.
 ## Author: Tuubby
 ## Version: 3.9.0
 ## Dependencies: ChattyLittleNpc
@@ -26,3 +26,5 @@ RaceModelManager.lua
 Db/ItemPropCandidates.lua
 ItemPropPicker.lua
 PortraitTuner.lua
+# Live frame design: uses the main addon's ConfigSystem, Widgets and ReplayFrame setters
+FrameDesigner.lua

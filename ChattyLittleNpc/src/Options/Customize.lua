@@ -22,19 +22,17 @@ local args = {
         width = 'double',
         name = 'Frame Style',
         desc = 'Look of the conversation frame and the NPC portrait.\n\n• Minimal — frameless, like the objectives tracker\n• Panel — dark panel with a framed portrait and nameplate\n• Cinematic — head-and-shoulders portrait with a large name\n\nColours below are saved separately for each style.',
-        values = function()
-            local values = {}
-            for key, style in pairs(RF().FrameStyles or {}) do
-                values[key] = style.label
-            end
-            return values
-        end,
+        values = function() return (RF():GetFrameStyleChoices()) end,
         sorting = { 'minimal', 'panel', 'cinematic' },
         get = function() return CLN.db.profile.frameStyle or 'minimal' end,
-        set = function(_, value)
-            CLN.db.profile.frameStyle = value
-            RF():ApplyFrameStyle()
-        end,
+        set = function(_, value) RF():SetFrameStyleKey(value) end,
+    },
+    openDesigner = {
+        order = 2,
+        type = 'execute',
+        name = 'Open Frame Designer',
+        desc = 'Design the voiceover frame with a live preview: colours, gradients, border thickness and sides for the window, portrait and subtitles, where the portrait sits, and how the NPC model is placed and zoomed.',
+        func = function() CLN.Tools:Toggle("frameDesigner") end,
     },
     colorsHeader = {
         order = 10,

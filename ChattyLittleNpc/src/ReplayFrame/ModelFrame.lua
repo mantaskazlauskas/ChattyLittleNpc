@@ -73,7 +73,7 @@ function ReplayFrame:LayoutModelArea(frame)
     if frame and not self._hookedDisplayFrame then
         if frame.HookScript then
             frame:HookScript("OnHide", function()
-                if self._editMode or self._blizzardEditMode then return end
+                if self._editMode or self._blizzardEditMode or (self.IsPreviewActive and self:IsPreviewActive()) then return end
                 if self.NpcModelFrame then
                     self.NpcModelFrame:Hide()
                 end
@@ -681,7 +681,8 @@ function ReplayFrame:_ShowItemProp(npcId, entryType)
 end
 
 function ReplayFrame:CheckAndShowModel()
-    if self._editMode or self._blizzardEditMode then return end
+    -- Edit modes and previews (Preview.lua) own the portrait while they run
+    if self._editMode or self._blizzardEditMode or (self.IsPreviewActive and self:IsPreviewActive()) then return end
     local currentlyPlaying = CLN.VoiceoverPlayer.currentlyPlaying
     -- Do nothing if the window is hidden
     if self.DisplayFrame and self.DisplayFrame.IsShown and (not self.DisplayFrame:IsShown()) then

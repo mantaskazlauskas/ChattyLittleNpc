@@ -1,7 +1,7 @@
 -- Tools.lua - Opens the windows that live in the ChattyLittleNpc_Tools module.
 --
--- The logs, model inspection, race model, portrait camera and book & letter
--- model windows are only needed when someone opens them, so they ship as a
+-- The logs, model inspection, race model, portrait camera, book & letter
+-- model and Frame Designer windows are only needed when someone opens them, so they ship as a
 -- load-on-demand addon. The buttons and slash commands below load it on first
 -- use, then toggle the window.
 
@@ -62,6 +62,10 @@ local WINDOWS = {
         get = function() return withMethod(CLN.ItemPropPicker, "Toggle") end,
         toggle = function(picker) picker:Toggle() end,
     },
+    frameDesigner = {
+        get = function() return withMethod(CLN.FrameDesigner, "Toggle") end,
+        toggle = function(designer) designer:Toggle() end,
+    },
 }
 
 --- Loads the module if it is not loaded yet. Says in chat when it can't.
@@ -85,7 +89,7 @@ function Tools:Load()
 end
 
 --- Loads the module if needed, then shows or hides one of its windows.
----@param window "logs"|"debug"|"raceModels"|"portraitTuner"|"itemProps"
+---@param window "logs"|"debug"|"raceModels"|"portraitTuner"|"itemProps"|"frameDesigner"
 function Tools:Toggle(window)
     local entry = WINDOWS[window]
     if not (entry and self:Load()) then return end

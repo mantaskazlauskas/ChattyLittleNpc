@@ -6093,6 +6093,265 @@ class TestFrameStyleColorOverrides(unittest.TestCase):
         self.assertEqual((before, after), (1, 0))
 
 
+class TestFramePartSettings(unittest.TestCase):
+    """Frame Designer part shapes, shot tuning and portrait gap (FrameStyles.lua)."""
+
+    def setUp(self):
+        self.lua = make_lua()
+        self.lua.execute("""
+            local CLN = _G.ChattyLittleNpc
+            -- Profile accessor that falls through to shared defaults (Core/Database.lua shape)
+            _G._defaults = { frameStyle = "panel", frameStyleColors = {}, frameStyleParts = {},
+                             portraitShotTuning = {} }
+            local data = {}
+            CLN.db.profile = setmetatable({}, {
+                __index = function(_, k) if data[k] ~= nil then return data[k] end return _G._defaults[k] end,
+                __newindex = function(_, k, v) data[k] = v end,
+            })
+            _G._applied, _G._refits = 0, 0
+        """)
+        load_file(self.lua, "src/ReplayFrame/FrameStyles.lua")
+        self.lua.execute("""
+            local RF = _G.ChattyLittleNpc.ReplayFrame
+            RF.ApplyFrameStyle = function() _G._applied = _G._applied + 1 end
+            RF.RefitPortrait = function() _G._refits = _G._refits + 1 end
+        """)
+
+    def test_defaults_when_nothing_set(self):
+        size, top, gradient = lua_call(self.lua, """
+            local RF = _G.ChattyLittleNpc.ReplayFrame
+            return RF:GetFramePartSetting("window", "borderSize"),
+                RF:GetFramePartSetting("window", "borderTop"),
+                RF:GetFramePartSetting("window", "gradient")
+        """)
+        self.assertEqual((size, top, gradient), (1, True, None))
+
+    def test_set_is_per_style_and_copy_on_write(self):
+        panel_bottom, minimal_bottom, defaults_empty, applied = lua_call(self.lua, """
+            local CLN = _G.ChattyLittleNpc
+            local RF = CLN.ReplayFrame
+            RF:SetFramePartSetting("window", "borderBottom", false)
+            local panel = RF:GetFramePartSetting("window", "borderBottom")
+            CLN.db.profile.frameStyle = "minimal"
+            return panel, RF:GetFramePartSetting("window", "borderBottom"),
+                next(_G._defaults.frameStyleParts) == nil, _G._applied
+        """)
+        self.assertFalse(panel_bottom)
+        self.assertTrue(minimal_bottom)
+        self.assertTrue(defaults_empty)
+        self.assertEqual(applied, 1)
+
+    def test_spec_gradient_end_defaults_to_transparent_fill(self):
+        gradient, end_r, end_a, border = lua_call(self.lua, """
+            local RF = _G.ChattyLittleNpc.ReplayFrame
+            RF:SetFrameStyleColor("frameBg", 0.2, 0.2, 0.2, 0.3)
+            RF:SetFramePartSetting("window", "gradient", "down")
+            local spec = RF:GetFramePartSpec("window")
+            return spec.gradient, spec.fillEnd[1], spec.fillEnd[4], spec.border ~= nil
+        """)
+        self.assertEqual(gradient, "down")
+        self.assertAlmostEqual(end_r, 0.2)
+        self.assertEqual(end_a, 0)
+        self.assertTrue(border)  # Panel has a window border
+
+    def test_removing_last_override_leaves_no_empty_tables(self):
+        empty = lua_call(self.lua, """
+            local CLN = _G.ChattyLittleNpc
+            local RF = CLN.ReplayFrame
+            RF:SetFramePartSetting("portrait", "borderSize", 3)
+            RF:SetFramePartSetting("portrait", "borderSize", nil)
+            return next(CLN.db.profile.frameStyleParts) == nil
+        """)
+        self.assertTrue(empty)
+
+    def test_reset_style_drops_parts_and_colours_of_that_style_only(self):
+        panel_size, panel_color_default, minimal_size = lua_call(self.lua, """
+            local CLN = _G.ChattyLittleNpc
+            local RF = CLN.ReplayFrame
+            CLN.db.profile.frameStyle = "minimal"
+            RF:SetFramePartSetting("window", "borderSize", 4)
+            CLN.db.profile.frameStyle = "panel"
+            RF:SetFramePartSetting("window", "borderSize", 5)
+            RF:SetFrameStyleColor("frameBg", 1, 0, 0, 1)
+            RF:ResetFrameStyle()
+            local size, isDefault = RF:GetFramePartSetting("window", "borderSize"), RF:IsFrameStyleColorDefault("frameBg")
+            CLN.db.profile.frameStyle = "minimal"
+            return size, isDefault, RF:GetFramePartSetting("window", "borderSize")
+        """)
+        self.assertEqual(panel_size, 1)
+        self.assertTrue(panel_color_default)
+        self.assertEqual(minimal_size, 4)
+
+    def test_reset_part_drops_gradient_too(self):
+        gradient, other_kept = lua_call(self.lua, """
+            local RF = _G.ChattyLittleNpc.ReplayFrame
+            RF:SetFramePartSetting("window", "gradient", "down")
+            RF:SetFramePartSetting("window", "gradientEnd", { 1, 0, 0, 1 })
+            RF:SetFramePartSetting("portrait", "borderSize", 3)
+            RF:ResetFramePart("window")
+            return RF:GetFramePartSetting("window", "gradient"), RF:GetFramePartSetting("portrait", "borderSize")
+        """)
+        self.assertIsNone(gradient)
+        self.assertEqual(other_kept, 3)
+
+    def test_shot_tuning_copy_on_write_and_empty_drops(self):
+        zoom, defaults_empty, dropped, refits = lua_call(self.lua, """
+            local CLN = _G.ChattyLittleNpc
+            local RF = CLN.ReplayFrame
+            RF:SetShotTuning("bust", { zoom = 1.5 })
+            local zoom = RF:GetShotTuning("bust").zoom
+            local defaultsEmpty = next(_G._defaults.portraitShotTuning) == nil
+            RF:SetShotTuning("bust", {})
+            return zoom, defaultsEmpty, RF:GetShotTuning("bust") == nil, _G._refits
+        """)
+        self.assertEqual(zoom, 1.5)
+        self.assertTrue(defaults_empty)
+        self.assertTrue(dropped)
+        self.assertEqual(refits, 2)
+
+    def test_portrait_gap_default_and_clamp(self):
+        default, clamped, zero = lua_call(self.lua, """
+            local CLN = _G.ChattyLittleNpc
+            local RF = CLN.ReplayFrame
+            local d = RF:GetPortraitGap()
+            CLN.db.profile.portraitGap = 99
+            local c = RF:GetPortraitGap()
+            CLN.db.profile.portraitGap = 0
+            return d, c, RF:GetPortraitGap()
+        """)
+        self.assertEqual((default, clamped, zero), (2, 40, 0))
+
+
+class TestWidgetsSkin(unittest.TestCase):
+    """Widgets.SetGradient direction mapping and CreateSkin sides (Core/Widgets.lua)."""
+
+    def setUp(self):
+        self.lua = make_lua()
+        self.lua.execute("""
+            -- Minimal texture/frame stubs that record what was drawn
+            function CreateColor(r, g, b, a) return { r = r, g = g, b = b, a = a } end
+            local function newTex()
+                local t = { shown = true, points = {} }
+                function t:SetTexture() end
+                function t:SetGradient(orient, minC, maxC) self.orient, self.minC, self.maxC = orient, minC, maxC end
+                function t:SetColorTexture(r, g, b, a) self.color = { r, g, b, a } end
+                function t:SetAllPoints() end
+                function t:ClearAllPoints() self.points = {} end
+                function t:SetPoint(...) self.points[#self.points + 1] = { ... } end
+                function t:SetHeight(h) self.h = h end
+                function t:SetWidth(w) self.w = w end
+                function t:Show() self.shown = true end
+                function t:Hide() self.shown = false end
+                return t
+            end
+            _G._parent = { CreateTexture = function() return newTex() end }
+            _G._newTex = newTex
+        """)
+        load_file(self.lua, "Core/Widgets.lua")
+
+    def test_gradient_directions(self):
+        down_orient, down_min_a, up_min_a, right_orient, left_min_a = lua_call(self.lua, """
+            local W = _G.ChattyLittleNpc.Widgets
+            local from, to = { 0, 0, 0, 0.3 }, { 0, 0, 0, 0 }
+            local t = _G._newTex()
+            W.SetGradient(t, "down", from, to)       -- from at the top: min (bottom) = to
+            local d1, d2 = t.orient, t.minC.a
+            W.SetGradient(t, "up", from, to)         -- from at the bottom
+            local u = t.minC.a
+            W.SetGradient(t, "right", from, to)      -- from at the left
+            local r = t.orient
+            W.SetGradient(t, "left", from, to)       -- from at the right: min (left) = to
+            return d1, d2, u, r, t.minC.a
+        """)
+        self.assertEqual(down_orient, "VERTICAL")
+        self.assertEqual(down_min_a, 0)
+        self.assertAlmostEqual(up_min_a, 0.3)
+        self.assertEqual(right_orient, "HORIZONTAL")
+        self.assertEqual(left_min_a, 0)
+
+    def test_skin_hides_unchosen_sides_and_insets_sides(self):
+        top, bottom, left, fill_shown, left_top_offset = lua_call(self.lua, """
+            local W = _G.ChattyLittleNpc.Widgets
+            local skin = W.CreateSkin(_G._parent, {})
+            skin:Apply({ fill = { 0, 0, 0, 0.3 }, border = { 1, 1, 1, 1 }, size = 3, bottom = false })
+            local e = skin.edges
+            -- Left edge's first point: TOPLEFT inset by the top border's thickness
+            return e.top.shown, e.bottom.shown, e.left.shown, skin.fill.shown, e.left.points[1][5]
+        """)
+        self.assertEqual((top, bottom, left, fill_shown), (True, False, True, True))
+        self.assertEqual(left_top_offset, -3)
+
+    def test_skin_without_border_or_zero_size_hides_edges(self):
+        none_shown, zero_shown = lua_call(self.lua, """
+            local W = _G.ChattyLittleNpc.Widgets
+            local skin = W.CreateSkin(_G._parent, {})
+            skin:Apply({ fill = { 0, 0, 0, 1 } })
+            local a = skin.edges.top.shown or skin.edges.left.shown
+            skin:Apply({ fill = { 0, 0, 0, 1 }, border = { 1, 1, 1, 1 }, size = 0 })
+            return a, skin.edges.top.shown or skin.edges.left.shown
+        """)
+        self.assertFalse(none_shown)
+        self.assertFalse(zero_shown)
+
+
+class TestPreviewOwners(unittest.TestCase):
+    """Preview.lua: overlapping owners, sample content only where empty."""
+
+    def setUp(self):
+        self.lua = make_lua()
+        self.lua.execute("""
+            local CLN = _G.ChattyLittleNpc
+            CLN.VoiceoverPlayer = { currentlyPlaying = nil }
+            CLN.questsQueue = {}
+            CLN.Utils = CLN.Utils or { LogCategories = { ui = "ui" } }
+            CLN.Utils.LogCategories = CLN.Utils.LogCategories or { ui = "ui" }
+            local RF = CLN.ReplayFrame
+            _G._queueSets, _G._stateUpdates = 0, 0
+            RF.GetDisplayFrame = function(self) self.DisplayFrame = self.DisplayFrame or {} end
+            RF._ShowImmediately = function() end
+            RF.SetQueueData = function(self, data) _G._queueSets = _G._queueSets + 1; self._lastQueue = data end
+            RF.BuildQueueEntries = function() return { "real" } end
+            RF.UpdateDisplayFrameState = function() _G._stateUpdates = _G._stateUpdates + 1 end
+        """)
+        load_file(self.lua, "src/ReplayFrame/Preview.lua")
+
+    def test_last_owner_restores(self):
+        mid_force, mid_samples, end_force, end_queue, updates = lua_call(self.lua, """
+            local RF = _G.ChattyLittleNpc.ReplayFrame
+            RF:BeginPreview("editmode")
+            RF:BeginPreview("designer")
+            RF:EndPreview("editmode")
+            local midForce, midSamples = RF._forceShow, RF._previewSamples ~= nil
+            RF:EndPreview("designer")
+            return midForce, midSamples, RF._forceShow, RF._lastQueue[1], _G._stateUpdates
+        """)
+        self.assertTrue(mid_force)
+        self.assertTrue(mid_samples)
+        self.assertFalse(end_force)
+        self.assertEqual(end_queue, "real")
+        self.assertEqual(updates, 1)
+
+    def test_real_queue_is_not_replaced(self):
+        sets, has_samples = lua_call(self.lua, """
+            local CLN = _G.ChattyLittleNpc
+            CLN.questsQueue = { {} }
+            CLN.ReplayFrame:BeginPreview("designer")
+            return _G._queueSets, CLN.ReplayFrame._previewSamples ~= nil
+        """)
+        self.assertEqual(sets, 0)
+        self.assertFalse(has_samples)
+
+    def test_ending_keeps_force_show_while_editing(self):
+        force = lua_call(self.lua, """
+            local RF = _G.ChattyLittleNpc.ReplayFrame
+            RF._manualEdit = true
+            RF:BeginPreview("designer")
+            RF:EndPreview("designer")
+            return RF._forceShow
+        """)
+        self.assertTrue(force)
+
+
 if __name__ == "__main__":
     os.chdir(ADDON_ROOT)
     unittest.main(verbosity=2)

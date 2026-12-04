@@ -92,20 +92,7 @@ sections.FrameLayout = {
                 return CLN.db.profile.npcModelFrameHeight or 140
             end,
             set = function(info, value)
-                CLN.db.profile.npcModelFrameHeight = value
-                if CLN.ReplayFrame then
-                    CLN.ReplayFrame.npcModelFrameHeight = value
-                    if CLN.ReplayFrame.ModelContainer then
-                        CLN.ReplayFrame.ModelContainer:SetHeight(value)
-                    end
-                    if CLN.ReplayFrame.NpcModelFrame then
-                        CLN.ReplayFrame.NpcModelFrame:SetHeight(value)
-                    end
-                    -- Re-dock so Above/Below pick up the new height
-                    if CLN.ReplayFrame.LayoutModelArea and CLN.ReplayFrame.DisplayFrame then
-                        CLN.ReplayFrame:LayoutModelArea(CLN.ReplayFrame.DisplayFrame)
-                    end
-                end
+                if CLN.ReplayFrame then CLN.ReplayFrame:SetPortraitHeight(value) end
             end,
         },
         portraitPosition = {
@@ -118,13 +105,7 @@ sections.FrameLayout = {
             sorting = { 'above', 'below', 'left', 'right' },
             get = function() return CLN.db.profile.portraitPosition or 'above' end,
             set = function(_, value)
-                CLN.db.profile.portraitPosition = value
-                local RF = CLN.ReplayFrame
-                if RF and RF.LayoutModelArea and RF.DisplayFrame then
-                    RF:LayoutModelArea(RF.DisplayFrame)
-                    -- Re-frame for the new portrait shape
-                    if RF._hasValidModel and RF.ApplyDefaultFit then RF:ApplyDefaultFit() end
-                end
+                if CLN.ReplayFrame then CLN.ReplayFrame:SetPortraitPosition(value) end
             end,
         },
         dockToObjectives = {

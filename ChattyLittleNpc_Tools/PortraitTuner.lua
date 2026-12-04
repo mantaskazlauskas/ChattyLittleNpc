@@ -450,13 +450,9 @@ function PortraitTuner:PlayAnim(animId)
     if animId and host.SetAnimation then host:SetAnimation(animId) end
 end
 
---- Refit the live portrait so a saved change shows right away.
-local function refitLivePortrait()
-    local RF = CLN.ReplayFrame
-    if RF.NpcModelFrame and RF.NpcModelFrame:IsShown() and RF.ApplyDefaultFit then
-        RF:ApplyDefaultFit(nil)
-    end
-end
+-- Saving goes through ReplayFrame:SetShotTuning (FrameStyles.lua), which
+-- writes copy-on-write and refits the live portrait; the Frame Designer saves
+-- the same tuning the same way.
 
 function PortraitTuner:Save()
     local key = self:SaveKey()
@@ -465,27 +461,22 @@ function PortraitTuner:Save()
         local v = self.values[s[1]]
         if v and v ~= s[6] then t[s[1]] = v end
     end
-    CLN.db.profile.portraitShotTuning = CLN.db.profile.portraitShotTuning or {}
-    CLN.db.profile.portraitShotTuning[key] = t
+    CLN.ReplayFrame:SetShotTuning(key, t)
     if CLN.Logger then
         CLN.Logger:info("Portrait shot " .. self:LuaLine(), true, CLN.Utils.LogCategories.ui)
     end
     self:LoadSaved()
-    refitLivePortrait()
 end
 
 function PortraitTuner:ResetSaved()
-    local saved = CLN.db.profile.portraitShotTuning
-    if saved then saved[self:SaveKey()] = nil end
+    CLN.ReplayFrame:SetShotTuning(self:SaveKey(), nil)
     self:LoadSaved()
-    refitLivePortrait()
 end
 
 --- Drop every saved shot tuning, back to the built-in defaults.
 function PortraitTuner:ResetAll()
-    CLN.db.profile.portraitShotTuning = {}
+    CLN.ReplayFrame:ResetShotTuning()
     if self.frame and self.frame:IsShown() then self:LoadSaved() end
-    refitLivePortrait()
 end
 
 StaticPopupDialogs["CLN_RESET_PORTRAIT_TUNING"] = {

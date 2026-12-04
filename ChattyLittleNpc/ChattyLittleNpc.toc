@@ -69,6 +69,8 @@ src/ReplayFrame/FrameStyles.lua
 src/Options/Customize.lua
 src/ReplayFrame/CollapseAnimation.lua
 src/ReplayFrame/CompactBadge.lua
+# Sample content for Edit Mode and the Frame Designer (both call BeginPreview at runtime)
+src/ReplayFrame/Preview.lua
 src/ReplayFrame/EditMode/Window.lua
 src/ReplayFrame/EditMode/Registry.lua
 src/ReplayFrame/EditMode/Persistence.lua

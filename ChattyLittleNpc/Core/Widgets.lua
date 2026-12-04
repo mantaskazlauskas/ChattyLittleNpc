@@ -90,6 +90,107 @@ function Widgets.AddBorder(parent, region, color, layer)
     right:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT")
 end
 
+--- Paint `tex` as a two-colour gradient, or solid when `to` is nil.
+--- direction says where the colour flows from `from` to `to`: "down" (from at
+--- the top), "up", "right" (from at the left) or "left".
+--- Texture:SetGradient(orientation, minColor, maxColor) is on every supported
+--- client (Retail 12.x and the 1.60 Forever export both list it); its "min"
+--- end is the bottom (VERTICAL) or left (HORIZONTAL). SetGradientAlpha is the
+--- pre-10.0 form, kept as a fallback. The texture is always WHITE plus the
+--- gradient, so going back to solid needs no separate path (a gradient left on
+--- a texture would otherwise tint a later SetColorTexture).
+function Widgets.SetGradient(tex, direction, from, to)
+    to = to or from
+    local vertical = direction ~= "right" and direction ~= "left"
+    local minC, maxC = from, to             -- "up" / "right": from at bottom / left
+    if direction == "down" or direction == "left" then minC, maxC = to, from end
+    local orient = vertical and "VERTICAL" or "HORIZONTAL"
+    tex:SetTexture(WHITE)
+    if CreateColor and tex.SetGradient then
+        if pcall(tex.SetGradient, tex, orient, CreateColor(rgba(minC)), CreateColor(rgba(maxC))) then return end
+    end
+    if tex.SetGradientAlpha then
+        local a1, a2 = minC[4] or 1, maxC[4] or 1
+        if pcall(tex.SetGradientAlpha, tex, orient, minC[1], minC[2], minC[3], a1, maxC[1], maxC[2], maxC[3], a2) then return end
+    end
+    tex:SetColorTexture(rgba(from))
+end
+
+--- Fill plus border for a region, with border thickness and sides of choice.
+--- Unlike a Backdrop (fixed 1px, all four sides, solid fill) this can draw a
+--- gradient fill and leave out any side, e.g. no bottom edge where a portrait
+--- sits flush on the window below it.
+--- opts: fillParent / edgeParent (default `parent`), fillLayer ("BACKGROUND"),
+--- fillSublevel, edgeLayer ("BORDER").
+--- skin:Apply(spec) with spec = { fill, fillEnd, gradient, border, size,
+--- top, bottom, left, right }; a nil fill / border hides that element, sides
+--- default to shown, size to 1.
+---@return table skin
+function Widgets.CreateSkin(parent, region, opts)
+    opts = opts or {}
+    local fillParent = opts.fillParent or parent
+    local edgeParent = opts.edgeParent or parent
+    local skin = {}
+    skin.fill = fillParent:CreateTexture(nil, opts.fillLayer or "BACKGROUND", nil, opts.fillSublevel)
+    skin.fill:SetAllPoints(region)
+    skin.edges = {}
+    for _, side in ipairs({ "top", "bottom", "left", "right" }) do
+        skin.edges[side] = edgeParent:CreateTexture(nil, opts.edgeLayer or "BORDER")
+    end
+
+    function skin:Apply(spec)
+        spec = spec or {}
+        if spec.fill then
+            Widgets.SetGradient(self.fill, spec.gradient, spec.fill, spec.gradient and spec.fillEnd or nil)
+            self.fill:Show()
+        else
+            self.fill:Hide()
+        end
+
+        local size = math.max(0, tonumber(spec.size) or 1)
+        local shown = {}
+        for side in pairs(self.edges) do
+            shown[side] = spec.border ~= nil and size > 0 and spec[side] ~= false
+        end
+        local e = self.edges
+        -- Top and bottom span the full width; left and right fit between them
+        -- so a translucent border doesn't double up in the corners.
+        local topIn = shown.top and size or 0
+        local bottomIn = shown.bottom and size or 0
+        e.top:ClearAllPoints()
+        e.top:SetPoint("TOPLEFT", region, "TOPLEFT")
+        e.top:SetPoint("TOPRIGHT", region, "TOPRIGHT")
+        e.top:SetHeight(math.max(size, 0.001))
+        e.bottom:ClearAllPoints()
+        e.bottom:SetPoint("BOTTOMLEFT", region, "BOTTOMLEFT")
+        e.bottom:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT")
+        e.bottom:SetHeight(math.max(size, 0.001))
+        e.left:ClearAllPoints()
+        e.left:SetPoint("TOPLEFT", region, "TOPLEFT", 0, -topIn)
+        e.left:SetPoint("BOTTOMLEFT", region, "BOTTOMLEFT", 0, bottomIn)
+        e.left:SetWidth(math.max(size, 0.001))
+        e.right:ClearAllPoints()
+        e.right:SetPoint("TOPRIGHT", region, "TOPRIGHT", 0, -topIn)
+        e.right:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", 0, bottomIn)
+        e.right:SetWidth(math.max(size, 0.001))
+        for side, tex in pairs(e) do
+            if shown[side] then
+                tex:SetColorTexture(rgba(spec.border))
+                tex:Show()
+            else
+                tex:Hide()
+            end
+        end
+    end
+
+    function skin:Hide()
+        self.fill:Hide()
+        for _, tex in pairs(self.edges) do tex:Hide() end
+    end
+
+    return skin
+end
+
 function Widgets.PlayClick(on)
     if PlaySound and SOUNDKIT then
         PlaySound(on == false and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
