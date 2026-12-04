@@ -1,4 +1,5 @@
--- Options/VoiceoverFrame.lua - Voiceover window appearance and queue.
+-- Options/VoiceoverFrame.lua - Voiceover window behaviour and queue.
+-- Its look (style, colours) is on the Customize tab: Options/Customize.lua.
 
 ---@class ChattyLittleNpc
 local CLN = _G.ChattyLittleNpc
@@ -11,7 +12,7 @@ sections.VoiceoverFrame = {
     order = 20,
     type = 'group',
     name = 'Voiceover Frame',
-    desc = 'Customize the floating NPC portrait and playback queue.',
+    desc = 'When the floating NPC portrait and playback queue show, fade and keep history. Its look is on the Customize tab.',
     inline = true,
     args = {
         showReplayFrame = {
@@ -24,26 +25,6 @@ sections.VoiceoverFrame = {
             set = function(info, value)
                 CLN.db.profile.showReplayFrame = value
                 CLN.ReplayFrame:UpdateDisplayFrameState()
-            end,
-        },
-        frameStyle = {
-            order = 1.5,
-            type = 'select',
-            width = 'double',
-            name = 'Frame Style',
-            desc = 'Look of the conversation frame and the NPC portrait.\n\n• Minimal — frameless, like the objectives tracker\n• Panel — dark panel with a framed portrait and nameplate\n• Cinematic — head-and-shoulders portrait with a large name',
-            values = function()
-                local values = {}
-                for key, style in pairs(CLN.ReplayFrame.FrameStyles or {}) do
-                    values[key] = style.label
-                end
-                return values
-            end,
-            sorting = { 'minimal', 'panel', 'cinematic' },
-            get = function() return CLN.db.profile.frameStyle or 'minimal' end,
-            set = function(_, value)
-                CLN.db.profile.frameStyle = value
-                CLN.ReplayFrame:ApplyFrameStyle()
             end,
         },
         compactMode = {

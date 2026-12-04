@@ -100,10 +100,101 @@ ReplayFrame.FrameStyleOrder = { "minimal", "panel", "cinematic" }
 
 local function rgba(c) return c[1], c[2], c[3], c[4] or 1 end
 
---- The active style definition (falls back to Minimal).
-function ReplayFrame:GetFrameStyle()
+-- ----------------------------------------------------------------------------
+-- Player colour overrides (Customize tab)
+-- profile.frameStyleColors = { [styleKey] = { [colorKey] = { r, g, b, a } } }
+-- Kept per style on purpose: the styles start from very different colours
+-- (Minimal has no background at all), so a colour tuned for one would look
+-- wrong if it followed the player to another. See docs/frame-customization.md.
+-- ----------------------------------------------------------------------------
+
+-- The style fields a player may recolour, in the order the Customize tab
+-- lists them. Only colour fields: shapes and behaviour stay with the style.
+ReplayFrame.FrameStyleColorKeys = {
+    { key = "frameBg",        label = "Window Background",     desc = "Fill behind the queue list. Lower the opacity for a see-through window." },
+    { key = "frameBorder",    label = "Window Border",         desc = "1px edge around the window. Only drawn while the window has a background." },
+    { key = "portraitBg",     label = "Portrait Background",   desc = "Fill behind the NPC model." },
+    { key = "portraitBorder", label = "Portrait Border",       desc = "1px edge around the NPC portrait." },
+    { key = "headerColor",    label = "Header Text",           desc = "Colour of the window title." },
+    { key = "divider",        label = "Header Divider",        desc = "Line under the window title." },
+    { key = "accent",         label = "Accent",                desc = "Progress bars, the playing-row marker, the nameplate tab and the Cinematic name." },
+    { key = "rowTint",        label = "Playing Row Highlight", desc = "Fill behind the queue entry that is playing." },
+    { key = "subtitleBg",     label = "Subtitle Background",   desc = "Fill behind the subtitle box." },
+    { key = "subtitleBorder", label = "Subtitle Border",       desc = "1px edge around the subtitle box." },
+}
+
+local TRANSPARENT = { 0, 0, 0, 0 }
+
+-- GetFrameStyle runs for every queue row and every progress tick, so the
+-- merged table is cached. It is rebuilt when the style, the profile's
+-- override table (profile switch) or an override (setter below) changes.
+local merged, mergedKey, mergedSrc, mergedDirty = nil, nil, nil, true
+
+local function activeStyleKey()
     local key = CLN.db.profile.frameStyle
-    return STYLES[key] or STYLES.minimal
+    return STYLES[key] and key or "minimal"
+end
+
+local function overridesFor(styleKey)
+    local all = CLN.db.profile.frameStyleColors
+    return type(all) == "table" and all[styleKey] or nil
+end
+
+--- The active style definition (falls back to Minimal), with the player's
+--- colour overrides for that style applied on top.
+function ReplayFrame:GetFrameStyle()
+    local key = activeStyleKey()
+    local over = overridesFor(key)
+    if not over or next(over) == nil then return STYLES[key] end
+    if merged and not mergedDirty and mergedKey == key and mergedSrc == over then return merged end
+    local m = {}
+    for k, v in pairs(STYLES[key]) do m[k] = v end
+    for _, entry in ipairs(ReplayFrame.FrameStyleColorKeys) do
+        local c = over[entry.key]
+        if type(c) == "table" and c[1] then m[entry.key] = c end
+    end
+    merged, mergedKey, mergedSrc, mergedDirty = m, key, over, false
+    return m
+end
+
+--- The colour in effect for `colorKey` in the active style (r, g, b, a).
+--- A style without that element reports transparent.
+function ReplayFrame:GetFrameStyleColor(colorKey)
+    return rgba(self:GetFrameStyle()[colorKey] or TRANSPARENT)
+end
+
+--- True while `colorKey` has no player override in the active style.
+function ReplayFrame:IsFrameStyleColorDefault(colorKey)
+    local over = overridesFor(activeStyleKey())
+    return not (over and over[colorKey])
+end
+
+--- Override one colour of the active style; r = nil removes the override.
+--- Writes a fresh table instead of editing in place: the profile accessor can
+--- hand back the shared defaults table, which must never be mutated.
+function ReplayFrame:SetFrameStyleColor(colorKey, r, g, b, a)
+    local styleKey = activeStyleKey()
+    local all = {}
+    for k, v in pairs(CLN.db.profile.frameStyleColors or {}) do all[k] = v end
+    local over = {}
+    for k, v in pairs(all[styleKey] or {}) do over[k] = v end
+    over[colorKey] = r and { r, g, b, a or 1 } or nil
+    all[styleKey] = next(over) and over or nil
+    CLN.db.profile.frameStyleColors = all
+    mergedDirty = true
+    self:ApplyFrameStyle(true)
+end
+
+--- Drop every colour override of the active style.
+function ReplayFrame:ResetFrameStyleColors()
+    local styleKey = activeStyleKey()
+    local all = {}
+    for k, v in pairs(CLN.db.profile.frameStyleColors or {}) do
+        if k ~= styleKey then all[k] = v end
+    end
+    CLN.db.profile.frameStyleColors = all
+    mergedDirty = true
+    self:ApplyFrameStyle(true)
 end
 
 --- The shot the portrait uses: the style's region, except that a side-docked
@@ -391,7 +482,10 @@ end
 
 --- Apply the selected frame style to the conversation frame and portrait.
 --- Safe to call repeatedly (on load, option change, profile switch).
-function ReplayFrame:ApplyFrameStyle()
+--- colorsOnly skips the portrait re-layout and re-fit: a colour change can't
+--- move anything, and the colour picker calls this on every drag step.
+---@param colorsOnly boolean|nil
+function ReplayFrame:ApplyFrameStyle(colorsOnly)
     if not self.DisplayFrame then return end
     local s = self:GetFrameStyle()
 
@@ -442,8 +536,10 @@ function ReplayFrame:ApplyFrameStyle()
     end
 
     -- Re-lay out (close-ups drop the model offset) and re-frame the portrait
-    if self.LayoutModelArea then self:LayoutModelArea(self.DisplayFrame) end
-    if self._hasValidModel and self.ApplyDefaultFit then self:ApplyDefaultFit() end
+    if not colorsOnly then
+        if self.LayoutModelArea then self:LayoutModelArea(self.DisplayFrame) end
+        if self._hasValidModel and self.ApplyDefaultFit then self:ApplyDefaultFit() end
+    end
 
     -- Queue rows: re-render so tint/bar/progress follow the new style
     -- (a hidden frame redraws its list when it is next shown)

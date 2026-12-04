@@ -741,6 +741,93 @@ function Widgets.CreateScrollFrame(parent)
     return sf, content
 end
 
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Colour swatch + Blizzard colour picker
+-- ─────────────────────────────────────────────────────────────────────────────
+
+--- Open Blizzard's ColorPickerFrame on (r, g, b, a).
+--- onChange(r, g, b, a) runs on every drag. On Cancel, onCancel() runs if
+--- given (e.g. to drop an override rather than save the old colour as one);
+--- otherwise onChange runs once more with the starting colour.
+--- Two client APIs: 10.2.5+ Retail and the Classic clients rebuilt on it have
+--- SetupColorPickerAndShow, where alpha is GetColorAlpha(). Older clients set
+--- fields on the frame, and their OpacitySliderFrame holds *transparency*
+--- (1 - alpha), which is why the legacy branch inverts it.
+---@param r number @param g number @param b number @param a number|nil
+---@param hasAlpha boolean
+---@param onChange fun(r:number, g:number, b:number, a:number)
+---@param onCancel fun()|nil
+function Widgets.OpenColorPicker(r, g, b, a, hasAlpha, onChange, onCancel)
+    local picker = _G.ColorPickerFrame
+    if not picker then return end
+    a = a or 1
+    local startR, startG, startB, startA = r, g, b, a
+
+    local function current()
+        local nr, ng, nb = picker:GetColorRGB()
+        local na = startA
+        if hasAlpha then
+            if picker.GetColorAlpha then
+                na = picker:GetColorAlpha()
+            elseif _G.OpacitySliderFrame then
+                na = 1 - _G.OpacitySliderFrame:GetValue()
+            end
+        end
+        return nr, ng, nb, na
+    end
+    local function changed() onChange(current()) end
+    local function cancelled()
+        if onCancel then onCancel() else onChange(startR, startG, startB, startA) end
+    end
+
+    if picker.SetupColorPickerAndShow then
+        picker:SetupColorPickerAndShow({
+            r = r, g = g, b = b,
+            opacity = a,
+            hasOpacity = hasAlpha and true or false,
+            swatchFunc = changed,
+            opacityFunc = changed,
+            cancelFunc = cancelled,
+        })
+    else
+        -- Hide first: the legacy frame only re-reads these fields in OnShow
+        HideUIPanel(picker)
+        picker.hasOpacity = hasAlpha and true or false
+        picker.opacity = 1 - a
+        picker.previousValues = { r, g, b, 1 - a }
+        picker.func = changed
+        picker.opacityFunc = changed
+        picker.cancelFunc = cancelled
+        picker:SetColorRGB(r, g, b)
+        ShowUIPanel(picker)
+    end
+    -- Above our settings window (DIALOG strata)
+    if picker.SetFrameStrata then picker:SetFrameStrata("FULLSCREEN_DIALOG") end
+end
+
+--- Small clickable colour square. Call :SetColor(r, g, b, a) to update it.
+--- A checkerboard-ish dark backing shows through when alpha is low, so a
+--- transparent colour still reads as "see-through" rather than "missing".
+---@return table
+function Widgets.CreateColorSwatch(parent, size)
+    local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    b:SetSize(size or 40, 20)
+    Widgets.ApplyBackdrop(b, { 0.30, 0.30, 0.34, 1 }, C.border)
+    local half = b:CreateTexture(nil, "BACKGROUND", nil, 1)
+    half:SetPoint("TOPLEFT", 1, -1)
+    half:SetPoint("BOTTOMRIGHT", b, "BOTTOM", 0, 1)
+    half:SetColorTexture(0.12, 0.12, 0.14, 1)
+    local fill = b:CreateTexture(nil, "ARTWORK")
+    fill:SetPoint("TOPLEFT", 1, -1)
+    fill:SetPoint("BOTTOMRIGHT", -1, 1)
+    b._fill = fill
+    Widgets.AddBorder(b, b, C.borderHover, "HIGHLIGHT")
+    function b:SetColor(r, g, b2, a)
+        self._fill:SetColorTexture(r or 0, g or 0, b2 or 0, a or 1)
+    end
+    return b
+end
+
 -- Export globally for the addon
 _G.ChattyLittleNpc = _G.ChattyLittleNpc or {}
 _G.ChattyLittleNpc.Widgets = Widgets

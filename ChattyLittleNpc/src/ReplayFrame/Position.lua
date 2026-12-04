@@ -113,6 +113,48 @@ function ReplayFrame:LoadFramePosition()
     end
 end
 
+-- ============================================================================
+-- EXACT PLACEMENT (Customize tab's X / Y sliders)
+-- ============================================================================
+-- The sliders speak "window centre relative to screen centre", which reads the
+-- same whatever anchor point the window was saved with. Moving keeps the saved
+-- anchor point and only shifts its offsets, because that point decides which
+-- edge stays put when the window collapses or grows.
+
+--- Window centre as an offset from the screen centre, in the window's own
+--- (scaled) units, the units SetPoint offsets use. 0, 0 before it exists.
+---@return number x, number y
+function ReplayFrame:GetFrameCenterOffset()
+    local f = self.DisplayFrame
+    if not f then return 0, 0 end
+    local fx, fy = f:GetCenter()
+    local ux, uy = UIParent:GetCenter()
+    if not (fx and fy and ux and uy) then return 0, 0 end
+    local fs, us = f:GetEffectiveScale(), UIParent:GetEffectiveScale()
+    return math.floor((fx * fs - ux * us) / fs + 0.5), math.floor((fy * fs - uy * us) / fs + 0.5)
+end
+
+--- Move the window so its centre sits at (x, y) from the screen centre.
+--- Undocks it first: an exact position means the player chose a spot.
+---@param x number|nil  nil keeps the current X
+---@param y number|nil  nil keeps the current Y
+function ReplayFrame:SetFrameCenterOffset(x, y)
+    local f = self.DisplayFrame
+    if not f then return end
+    self:UndockFrame()
+    CLN.db.profile.frameAnchor = "free"
+    self:UpdateParent()
+    local cx, cy = self:GetFrameCenterOffset()
+    local point, relativeTo, relativePoint, xOfs, yOfs = f:GetPoint()
+    if not point or (relativeTo and relativeTo ~= UIParent) then
+        -- Not anchored to the screen (yet): start from a plain centre anchor
+        point, relativePoint, xOfs, yOfs = "CENTER", "CENTER", cx, cy
+    end
+    f:ClearAllPoints()
+    f:SetPoint(point, UIParent, relativePoint, xOfs + ((x or cx) - cx), yOfs + ((y or cy) - cy))
+    self:SaveFramePosition()
+end
+
 -- Reset frame position and size to defaults
 function ReplayFrame:ResetFramePosition()
     CLN.db.profile.framePos = {

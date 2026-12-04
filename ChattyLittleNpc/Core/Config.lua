@@ -346,6 +346,69 @@ function ConfigSystem:CreateButton(parent, info)
     return button
 end
 
+-- Create a colour setting: swatch that opens the colour picker, plus an
+-- optional Reset button when the option has a `reset` function.
+---@param parent table Parent frame
+---@param info table Setting info {name, desc, hasAlpha, get, set, reset, disabled}
+---       get() returns r, g, b, a; set(info, r, g, b, a) (AceConfig "color" shape)
+---@return table
+function ConfigSystem:CreateColor(parent, info)
+    local row = createRow(parent, info)
+    local swatch = Widgets.CreateColorSwatch(row, 44)
+    swatch:SetPoint("LEFT", row, "RIGHT", -CONTROL_W, 0)
+
+    local reset
+    if info.reset then
+        reset = Widgets.CreateButton(row, "Reset", 64, 20)
+        reset:SetPoint("LEFT", swatch, "RIGHT", 10, 0)
+        reset:SetScript("OnClick", function()
+            if evalField(info.disabled) then return end
+            info.reset()
+            refreshSiblings(row)
+        end)
+    end
+
+    local function sync()
+        swatch:SetColor(info.get())
+        if reset and info.isDefault then
+            -- Dim Reset while the colour is already the default
+            reset:SetEnabled(not evalField(info.disabled) and not info.isDefault())
+        end
+    end
+
+    swatch:SetScript("OnClick", function()
+        if evalField(info.disabled) then return end
+        local r, g, b, a = info.get()
+        -- Remembered so Cancel can return to "no value set" (reset) rather
+        -- than saving the default colour as if the player had chosen it.
+        local wasDefault = info.reset and info.isDefault and info.isDefault()
+        local function after()
+            -- The row may have been hidden (tab switch) while the picker was open
+            if row:IsVisible() then sync() end
+        end
+        Widgets.OpenColorPicker(r, g, b, a, info.hasAlpha, function(nr, ng, nb, na)
+            -- Pickers can fire on open (SetColorRGB) with the colour unchanged
+            local cr, cg, cb, ca = info.get()
+            if nr == cr and ng == cg and nb == cb and (na or 1) == (ca or 1) then return end
+            info.set(info, nr, ng, nb, na)
+            after()
+        end, function()
+            if wasDefault then info.reset() else info.set(info, r, g, b, a) end
+            after()
+        end)
+    end)
+
+    row:SetScript("OnShow", function(self)
+        self.label:SetText(evalText(info.name))
+        setRowDisabled(self, evalField(info.disabled), swatch)
+        if reset and evalField(info.disabled) then reset:Disable() elseif reset then reset:Enable() end
+        sync()
+    end)
+
+    if reset then bindRowHover(row, swatch, reset) else bindRowHover(row, swatch) end
+    return row
+end
+
 -- Create a sub-header inside a group: label followed by a thin rule
 ---@param parent table Parent frame
 ---@param text string|function Header text
@@ -508,6 +571,8 @@ function ConfigSystem:CreateControl(parent, opt)
         return self:CreateMultiselect(parent, opt)
     elseif opt.type == "keybinding" then
         return self:CreateKeybinding(parent, opt)
+    elseif opt.type == "color" then
+        return self:CreateColor(parent, opt)
     end
     return nil
 end

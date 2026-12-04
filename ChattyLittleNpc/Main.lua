@@ -42,6 +42,9 @@ local defaults = {
         questInfoPanelCollapsed = true, -- starts as a small tab beside the quest dialog
         compactMode = false,
         frameStyle = "minimal",
+        -- Customize tab colour overrides, per style: { [style] = { [colorKey] = { r, g, b, a } } }.
+        -- Written copy-on-write by ReplayFrame/FrameStyles.lua; see docs/frame-customization.md
+        frameStyleColors = {},
         portraitPosition = "above",
         idleFadeDelay = 10,     -- seconds before frame fades to idle opacity
         idleFadeOpacity = 0.1,  -- target opacity when idle (0 = invisible, 1 = fully opaque)

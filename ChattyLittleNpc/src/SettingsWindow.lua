@@ -41,8 +41,14 @@ local TABS = {
     {
         key    = "display",
         label  = "Display",
-        groups = { "VoiceoverFrame", "FrameLayout", "Accessibility", "Advanced" },
-        tip    = "Voiceover frame appearance, sizing, subtitles and model renderer.",
+        groups = { "VoiceoverFrame", "Accessibility", "Advanced" },
+        tip    = "When the voiceover frame shows and fades, subtitles and model renderer.",
+    },
+    {
+        key    = "customize",
+        label  = "Customize",
+        groups = { "FrameAppearance", "FrameLayout" },
+        tip    = "Look of the voiceover frame: style, colours, opacity, position, size and portrait placement.",
     },
     {
         key    = "npcs",
@@ -214,8 +220,9 @@ local function buildFrame()
 
         -- Label
         local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        lbl:SetPoint("LEFT",  btn, "LEFT",  8, 0)
-        lbl:SetPoint("RIGHT", btn, "RIGHT", -8, 0)
+        -- 4px: nine tabs leave ~77px each, and "Customize"/"Developer" need ~60
+        lbl:SetPoint("LEFT",  btn, "LEFT",  4, 0)
+        lbl:SetPoint("RIGHT", btn, "RIGHT", -4, 0)
         lbl:SetJustifyH("CENTER")
         lbl:SetText(tab.label)
         lbl:SetTextColor(rgba(C.textMuted))
@@ -346,7 +353,7 @@ function SettingsWindow:Refresh()
 end
 
 --- Switch to a specific tab and open the window.
----@param tabKey string  One of: "general", "language", "library", "display", "npcs", "profiles", "developer", "about"
+---@param tabKey string  One of: "general", "language", "library", "display", "customize", "npcs", "profiles", "developer", "about"
 function SettingsWindow:OpenTab(tabKey)
     buildFrame()
     activateTab(tabKey)

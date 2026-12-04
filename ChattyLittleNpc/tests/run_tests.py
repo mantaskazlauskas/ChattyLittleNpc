@@ -6013,6 +6013,86 @@ class TestToolsLoader(unittest.TestCase):
         self.assertEqual(self.value("SLASH_CLNDEBUG2"), "/clnmodel")
 
 
+class TestFrameStyleColorOverrides(unittest.TestCase):
+    """Customize tab colours layered over frame styles (FrameStyles.lua)."""
+
+    def setUp(self):
+        self.lua = make_lua()
+        self.lua.execute("""
+            local CLN = _G.ChattyLittleNpc
+            -- Same shape as Core/Database.lua's profile accessor: unset keys
+            -- fall through to a shared defaults table that must stay untouched.
+            _G._defaults = { frameStyle = "panel", frameStyleColors = {} }
+            local data = {}
+            CLN.db.profile = setmetatable({}, {
+                __index = function(_, k) if data[k] ~= nil then return data[k] end return _G._defaults[k] end,
+                __newindex = function(_, k, v) data[k] = v end,
+            })
+            _G._applied = 0
+        """)
+        load_file(self.lua, "src/ReplayFrame/FrameStyles.lua")
+        # ApplyFrameStyle needs the real frame; count calls instead
+        self.lua.execute("_G.ChattyLittleNpc.ReplayFrame.ApplyFrameStyle = function() _G._applied = _G._applied + 1 end")
+
+    def test_no_override_returns_style_table_itself(self):
+        same = lua_call(self.lua, """
+            local RF = _G.ChattyLittleNpc.ReplayFrame
+            return RF:GetFrameStyle() == RF.FrameStyles.panel
+        """)
+        self.assertTrue(same)
+
+    def test_override_applies_and_reapplies_style(self):
+        r, a, accent_kept, applied, is_default = lua_call(self.lua, """
+            local RF = _G.ChattyLittleNpc.ReplayFrame
+            RF:SetFrameStyleColor("frameBg", 0.5, 0, 0, 0.3)
+            local s = RF:GetFrameStyle()
+            return s.frameBg[1], s.frameBg[4], s.accent == RF.FrameStyles.panel.accent,
+                _G._applied, RF:IsFrameStyleColorDefault("frameBg")
+        """)
+        self.assertEqual((r, a), (0.5, 0.3))
+        self.assertTrue(accent_kept)
+        self.assertEqual(applied, 1)
+        self.assertFalse(is_default)
+
+    def test_overrides_are_per_style_and_defaults_untouched(self):
+        minimal_bg, defaults_empty, style_unchanged = lua_call(self.lua, """
+            local CLN = _G.ChattyLittleNpc
+            local RF = CLN.ReplayFrame
+            RF:SetFrameStyleColor("frameBg", 1, 1, 1, 1)
+            CLN.db.profile.frameStyle = "minimal"
+            local r, g, b, a = RF:GetFrameStyleColor("frameBg")
+            return a, next(_G._defaults.frameStyleColors) == nil, RF.FrameStyles.panel.frameBg[1] ~= 1
+        """)
+        self.assertEqual(minimal_bg, 0)  # Minimal has no background: transparent
+        self.assertTrue(defaults_empty)
+        self.assertTrue(style_unchanged)
+
+    def test_reset_one_and_all(self):
+        one, all_ = lua_call(self.lua, """
+            local RF = _G.ChattyLittleNpc.ReplayFrame
+            RF:SetFrameStyleColor("accent", 0, 1, 0, 1)
+            RF:SetFrameStyleColor("divider", 0, 0, 1, 1)
+            RF:SetFrameStyleColor("accent", nil)
+            local one = RF:GetFrameStyle().accent == RF.FrameStyles.panel.accent
+            RF:ResetFrameStyleColors()
+            return one, RF:GetFrameStyle() == RF.FrameStyles.panel
+        """)
+        self.assertTrue(one)
+        self.assertTrue(all_)
+
+    def test_profile_switch_invalidates_cache(self):
+        before, after = lua_call(self.lua, """
+            local CLN = _G.ChattyLittleNpc
+            local RF = CLN.ReplayFrame
+            RF:SetFrameStyleColor("accent", 0, 1, 0, 1)
+            local before = RF:GetFrameStyle().accent[2]
+            -- A different profile: its own override table
+            CLN.db.profile.frameStyleColors = { panel = { accent = { 1, 0, 0, 1 } } }
+            return before, RF:GetFrameStyle().accent[2]
+        """)
+        self.assertEqual((before, after), (1, 0))
+
+
 if __name__ == "__main__":
     os.chdir(ADDON_ROOT)
     unittest.main(verbosity=2)

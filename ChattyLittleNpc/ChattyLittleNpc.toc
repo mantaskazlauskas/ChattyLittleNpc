@@ -65,6 +65,8 @@ src/ReplayFrame/WindowFade.lua
 src/ReplayFrame/Subtitles.lua
 src/ReplayFrame/QueueList.lua
 src/ReplayFrame/FrameStyles.lua
+# After FrameStyles: builds one colour swatch per entry of ReplayFrame.FrameStyleColorKeys
+src/Options/Customize.lua
 src/ReplayFrame/CollapseAnimation.lua
 src/ReplayFrame/CompactBadge.lua
 src/ReplayFrame/EditMode/Window.lua
