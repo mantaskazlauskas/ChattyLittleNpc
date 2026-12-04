@@ -27,9 +27,7 @@ local args = {
         order = 2,
         type = 'execute',
         name = 'Open Frame Designer',
-        desc = 'Design the voiceover frame with a live preview: colours and opacity, gradients, rounded corners, border thickness and sides for the window, portrait and subtitles, text and row colours, where the portrait sits, and how the NPC model is placed and zoomed.
-
-Needs the Chatty Little NPC - Tools addon to be enabled.',
+        desc = 'Design the voiceover frame with a live preview: colours and opacity, gradients, rounded corners, border thickness and sides for the window, portrait and subtitles, text and row colours, where the portrait sits, and how the NPC model is placed and zoomed.\n\nNeeds the Chatty Little NPC - Tools addon to be enabled.',
         func = function() CLN.Tools:Toggle("frameDesigner") end,
     },
 }
