@@ -101,6 +101,19 @@ Tests: `TestCollectorModule` in `ChattyLittleNpc/tests/run_tests.py` covers Clas
 SoD (with and without the enum), 2.x+ clients, NPC 0, quest entries and the `GetBuildInfo` fallback. The
 harness stubs `GetBuildInfo` as a Retail client, so other tests never stamp.
 
+## What players are asked to send
+
+**Both** `ChattyLittleNpc_Collector.lua` and `ChattyLittleNpc.lua`, after a logout or `/reload` (the game only
+writes saved variables then). The collector file has the recorded dialog. The main file has
+`VoicedNpcContributions`, which stays there because the whitelist reads it, and any pre-3.8 dialog the
+collector hasn't adopted yet.
+
+The instructions are repeated in several places. If the files change, update all of them:
+
+- `ChattyLittleNpc/src/AddonInfo.lua`: the missing-voiceover `?` tooltip, the About tab and the welcome window
+- `README.md`, `ChattyLittleNpc/README.md` and `CURSEFORGE.md`
+- `CURSEFORGE.md` in every voiceover pack repository
+
 ## Who reads the files
 
 - **The data app** imports `ChattyLittleNpc_Collector.lua` when an account has one, and otherwise

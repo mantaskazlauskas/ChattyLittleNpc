@@ -582,7 +582,7 @@ function PlayButton:GenerateMissingVoiceoverMarker(parentFrame, buttonName, offs
         GameTooltip:AddLine(" ")
         if CLN.AddonInfo then CLN.AddonInfo:AddContributeTooltipLines(GameTooltip) end
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("Click for the Discord link.", 0, 1, 0)
+        GameTooltip:AddLine("Click for the Discord link and where to find the files.", 0, 1, 0)
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", function()

@@ -3142,6 +3142,46 @@ class TestPlayButtonAnchoring(unittest.TestCase):
         self.assertEqual(result, (True, False))
 
 
+class TestContributeTooltip(unittest.TestCase):
+    """The missing-voiceover "?" tooltip says how to send in the recorded dialog."""
+
+    def tooltip_text(self, recording, module_loaded=True):
+        lua = make_lua()
+        lua.execute("ChattyLittleNpc.Widgets = { Colors = {}, rgba = function() end }")
+        load_file(lua, "src/Collector.lua")
+        load_file(lua, "src/AddonInfo.lua")
+        return lua_call(lua, f"""
+            local CLN = ChattyLittleNpc
+            CLN.NpcDialogTracker = {{ ready = {"true" if module_loaded else "false"} }}
+            CLN.db = {{ profile = {{ logNpcTexts = {"true" if recording else "false"} }} }}
+            local lines = {{}}
+            CLN.AddonInfo:AddContributeTooltipLines({{
+                AddLine = function(_, text) table.insert(lines, text) end,
+            }})
+            return table.concat(lines, "\\n")
+        """)
+
+    def test_names_both_files_folder_and_reload(self):
+        for recording in (True, False):
+            text = self.tooltip_text(recording)
+            # Dialog is in the collector's file since 3.8; the main file alone has none
+            self.assertIn("ChattyLittleNpc_Collector.lua", text)
+            self.assertIn("ChattyLittleNpc.lua", text)
+            self.assertIn("WTF\\Account\\<ACCOUNT>\\SavedVariables\\", text)
+            self.assertIn("/reload", text)
+
+    def test_says_how_to_turn_recording_on_only_when_off(self):
+        self.assertIn("Track NPC Dialog Data", self.tooltip_text(False))
+        self.assertNotIn("Track NPC Dialog Data", self.tooltip_text(True))
+
+    def test_does_not_claim_recording_when_module_is_not_loaded(self):
+        """The setting is on by default, but the collector can be disabled or missing."""
+        self.assertIn("recording is on", self.tooltip_text(True))
+        text = self.tooltip_text(True, module_loaded=False)
+        self.assertNotIn("recording is on", text)
+        self.assertIn("ChattyLittleNpc_Collector isn't loaded", text)
+
+
 class TestQuestInfoPanel(unittest.TestCase):
     """What the quest info panel shows for the open quest dialog."""
 

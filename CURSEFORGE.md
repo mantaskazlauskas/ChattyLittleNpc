@@ -70,7 +70,7 @@ The About tab in the settings window shows which packs you have installed.
 
 ## Help Fill the Gaps
 
-Found a line with no voice? Turn on **Track NPC Dialog Data** (Settings > Developer) and the addon records the dialog you see while playing. Share your `WTF\Account\<ACCOUNT>\SavedVariables\ChattyLittleNpc.lua` file in **#data-gathering-chat** on Discord, and new voiceovers get made from it.
+Found a line with no voice? The addon records the dialog you see while playing, as long as **Track NPC Dialog Data** is on (Settings > Developer, on by default). Log out or `/reload` so the game saves it, then share your `ChattyLittleNpc_Collector.lua` and `ChattyLittleNpc.lua` files from `WTF\Account\<ACCOUNT>\SavedVariables\` in **#data-gathering-chat** on Discord, and new voiceovers get made from it.
 
 ## Coming Next
 

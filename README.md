@@ -75,15 +75,15 @@ Other addons can play, stop and react to voiceovers through `ChattyLittleNpc.API
 
 ## Help Expand the Database
 
-Missing a voiceover? The addon can record the quest and NPC dialog you see while playing (turn on **Track NPC Dialog Data** in Settings > Developer). New voiceovers are made from this data.
+Missing a voiceover? The addon can record the quest and NPC dialog you see while playing (**Track NPC Dialog Data** in Settings > Developer, on by default). New voiceovers are made from this data.
 
-To share it, post your `ChattyLittleNpc.lua` file in the **#data-gathering-chat** channel on [Discord](https://discord.gg/dVjTXBgNb). You'll find it in your game folder (`_retail_`, `_classic_` or `_classic_era_`) under:
+To share it, log out or `/reload` so the game saves the data, then post your `ChattyLittleNpc_Collector.lua` and `ChattyLittleNpc.lua` files in the **#data-gathering-chat** channel on [Discord](https://discord.gg/dVjTXBgNb). You'll find them in your game folder (`_retail_`, `_classic_` or `_classic_era_`) under:
 
 ```
-WTF\Account\<ACCOUNT>\SavedVariables\ChattyLittleNpc.lua
+WTF\Account\<ACCOUNT>\SavedVariables\
 ```
 
-The game writes this file when you log out or `/reload`.
+`ChattyLittleNpc_Collector.lua` holds the recorded dialog (since version 3.8). `ChattyLittleNpc.lua` holds the NPCs you marked as already voiced by Blizzard, and any dialog recorded before 3.8 that hasn't been moved yet.
 
 ## Roadmap
 

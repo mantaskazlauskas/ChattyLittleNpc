@@ -17,7 +17,9 @@ CLN.AddonInfo = AddonInfo
 
 AddonInfo.DISCORD_URL = "https://discord.gg/dVjTXBgNb"
 AddonInfo.DISCORD_CHANNEL = "#data-gathering-chat"
-AddonInfo.SAVED_VARIABLES_PATH = "WTF\\Account\\<ACCOUNT>\\SavedVariables\\ChattyLittleNpc_Collector.lua"
+-- The folder, not one file: players share two. The collector file has the recorded dialog (since 3.8);
+-- the main file has VoicedNpcContributions and any older dialog the collector hasn't adopted yet.
+AddonInfo.SAVED_VARIABLES_PATH = "WTF\\Account\\<ACCOUNT>\\SavedVariables\\"
 
 -- English voiceover packs on CurseForge, in release order. expansion matches
 -- the pack folder name (ChattyLittleNpc_<expansion>_voiceovers).
@@ -44,9 +46,9 @@ AddonInfo.CONTRIBUTE_TEXT = "Missing a voiceover? Help expand the database by sh
     .. "recorded while you played, which is what new voiceovers are made from, and the NPCs you marked "
     .. "as already voiced by Blizzard."
 
-AddonInfo.SAVED_VARIABLES_HINT = "You'll find it in your World of Warcraft game folder (_retail_, _classic_ or "
+AddonInfo.SAVED_VARIABLES_HINT = "You'll find them in your World of Warcraft game folder (_retail_, _classic_ or "
     .. "_classic_era_) under |cffffffff" .. AddonInfo.SAVED_VARIABLES_PATH .. "|r. "
-    .. "The game writes it when you log out or /reload."
+    .. "The game only writes them when you log out or /reload, so do that first."
 
 --- Install state of each English pack, keyed by expansion.
 ---@return table<string, string> states  "loaded" | "disabled"; absent when not installed
@@ -72,15 +74,25 @@ end
 ---@param tooltip GameTooltip
 function AddonInfo:AddContributeTooltipLines(tooltip)
     tooltip:AddLine("Help expand the database!", 1, 0.82, 0)
-    tooltip:AddLine("Share your ChattyLittleNpc_Collector.lua and ChattyLittleNpc.lua files in the "
-        .. self.DISCORD_CHANNEL .. " channel on our Discord. They hold the dialog the addon recorded"
-        .. " while you played, and new voiceovers are made from it.", 0.9, 0.9, 0.9, true)
+    tooltip:AddLine("New voiceovers are made from the dialog the addon records while you play.", 0.9, 0.9, 0.9, true)
     tooltip:AddLine(" ")
-    tooltip:AddLine(self.SAVED_VARIABLES_PATH, 0.6, 0.6, 0.65, true)
-    if not CLN.db.profile.logNpcTexts then
-        tooltip:AddLine(" ")
-        tooltip:AddLine("Dialog recording is off. Turn on 'Track NPC Dialog Data' in Settings > Developer.", 1, 0.45, 0.35, true)
+    if CLN.Collector:Active() then
+        tooltip:AddLine("1. Keep playing. Dialog recording is on.", 0.9, 0.9, 0.9, true)
+    elseif CLN.db.profile.logNpcTexts then
+        -- The setting alone records nothing: the module can be disabled, missing or broken.
+        tooltip:AddLine("1. Dialog can't be recorded because " .. CLN.Collector.ADDON_NAME .. " isn't loaded. "
+            .. "Enable it in the AddOns list or reinstall Chatty Little NPC, /reload, then open this dialog again.",
+            1, 0.45, 0.35, true)
+    else
+        -- Nothing was recorded for the dialog on screen, so it has to be opened again.
+        tooltip:AddLine("1. Dialog recording is off. Turn on 'Track NPC Dialog Data' in Settings > Developer, "
+            .. "then open this dialog again.", 1, 0.45, 0.35, true)
     end
+    tooltip:AddLine("2. Log out or /reload, so the game saves the recorded dialog.", 0.9, 0.9, 0.9, true)
+    tooltip:AddLine("3. Post ChattyLittleNpc_Collector.lua and ChattyLittleNpc.lua in the "
+        .. self.DISCORD_CHANNEL .. " channel on our Discord. Both are in this folder of your game install:",
+        0.9, 0.9, 0.9, true)
+    tooltip:AddLine(self.SAVED_VARIABLES_PATH, 0.6, 0.6, 0.65, true)
 end
 
 -- ─────────────────────────────────────────────────────────────────────────────
