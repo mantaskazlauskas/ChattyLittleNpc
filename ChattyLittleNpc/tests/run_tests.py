@@ -6602,6 +6602,59 @@ class TestPreviewOwners(unittest.TestCase):
         self.assertTrue(force)
 
 
+
+class TestQuestEditionLookup(unittest.TestCase):
+    """FindQuestVoiceover prefers this client's _C/_F edition files (quest text editions)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.lua = make_lua()
+        load_file(cls.lua, "src/VoiceoverPacks.lua")
+
+    def _find(self, version, npc_id, files):
+        names = ",".join(f'"{f}"' for f in files)
+        return lua_call(self.lua, f"""
+            local CLN = ChattyLittleNpc
+            function GetBuildInfo() return "{version}", "1", "date", 1 end
+            function GetLocale() return "enUS" end
+            CLN._textEditionChain = nil
+            CLN._activePacksKey = nil
+            CLN.VoiceoverPacks = {{ ChattyLittleNpc_Vanilla_voiceovers = {{ Voiceovers = {{ {names} }} }} }}
+            CLN._activePacks = nil
+            return (CLN:FindQuestVoiceover(851, "Desc", {npc_id}))
+        """)
+
+    FILES = ["851_Desc.ogg", "851_Desc_C.ogg", "851_Desc_3389.ogg", "851_Desc_3389_C.ogg", "851_Desc_3389_F.ogg"]
+
+    def test_retail_plays_the_untagged_file(self):
+        self.assertEqual(self._find("12.1.7", 3389, self.FILES), "851_Desc_3389.ogg")
+
+    def test_cataclysm_classic_plays_the_untagged_file(self):
+        self.assertEqual(self._find("4.4.2", 3389, self.FILES), "851_Desc_3389.ogg")
+
+    def test_classic_era_prefers_c(self):
+        self.assertEqual(self._find("1.15.8", 3389, self.FILES), "851_Desc_3389_C.ogg")
+        self.assertEqual(self._find("2.5.5", "nil", self.FILES), "851_Desc_C.ogg")
+
+    def test_forever_prefers_f_then_c(self):
+        self.assertEqual(self._find("1.60.1", 3389, self.FILES), "851_Desc_3389_F.ogg")
+        self.assertEqual(self._find("1.60.1", 3389, ["851_Desc_3389.ogg", "851_Desc_3389_C.ogg"]), "851_Desc_3389_C.ogg")
+
+    def test_falls_back_to_untagged_when_no_edition_file(self):
+        self.assertEqual(self._find("1.60.1", 3389, ["851_Desc_3389.ogg"]), "851_Desc_3389.ogg")
+
+    def test_any_npc_fallback_picks_this_clients_edition(self):
+        # Quest log play buttons pass no NPC; retail must not get _C, Classic must not get the retail file.
+        files = ["851_Desc_3389.ogg", "851_Desc_3389_C.ogg"]
+        self.assertEqual(self._find("12.1.7", "nil", files), "851_Desc_3389.ogg")
+        self.assertEqual(self._find("1.15.8", "nil", files), "851_Desc_3389_C.ogg")
+        self.assertEqual(self._find("1.60.1", "nil", files), "851_Desc_3389_C.ogg")
+
+    def test_own_voice_beats_a_shared_tagged_file(self):
+        files = ["851_Desc.ogg", "851_Desc_C.ogg", "851_Desc_3389.ogg"]
+        self.assertEqual(self._find("1.15.8", 3389, files), "851_Desc_3389.ogg")
+        self.assertEqual(self._find("1.15.8", "nil", files), "851_Desc_C.ogg")
+
 if __name__ == "__main__":
     os.chdir(ADDON_ROOT)
     unittest.main(verbosity=2)

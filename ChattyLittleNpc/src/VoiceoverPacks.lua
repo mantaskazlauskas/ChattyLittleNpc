@@ -195,10 +195,17 @@ local function GetPackIndexes(packData)
     end
     local index = packData._voiceoverIndex
     if not packData._questVariants then
+        -- Keyed by "<questId>_<Phase>" for untagged files and "<questId>_<Phase>_<tag>"
+        -- for edition-tagged ones (_C / _F), so a lookup without an NPC (quest log
+        -- play button, replays) still finds this client's wording.
         local variants = {}
         if index then
             for name in pairs(index) do
                 local base, phase = name:match("^(%d+_(%a+))_%d+%.ogg$")
+                if not base then
+                    local b, ph, tag = name:match("^(%d+_(%a+))_%d+_([CF])%.ogg$")
+                    if b then base, phase = b .. "_" .. tag, ph end
+                end
                 if base and QUEST_PHASE_FILE[phase] and (not variants[base] or name < variants[base]) then
                     variants[base] = name
                 end
@@ -209,9 +216,35 @@ local function GetPackIndexes(packData)
     return index, packData._questVariants
 end
 
+--- Edition tags this client prefers, most specific first. Some quests read
+--- differently on Classic Era or WoW Forever than on retail; packs then hold
+--- the other wording as <name>_C.ogg (Classic Era) or <name>_F.ogg (Forever)
+--- next to the untagged file (data app docs/10-quest-text-editions.md).
+--- Forever (1.60+) has no own file for most of those and falls back to _C.
+--- Retail and Cataclysm-or-later classic clients play the untagged file.
+---@return string[]
+function CLN:GetTextEditionChain()
+    if self._textEditionChain then return self._textEditionChain end
+    local major, minor = (GetBuildInfo() or ""):match("^(%d+)%.(%d+)")
+    major, minor = tonumber(major), tonumber(minor)
+    local chain = {}
+    if major == 1 and minor and minor >= 60 then
+        chain = { "F", "C" }
+    elseif major and major <= 3 then
+        chain = { "C" }
+    end
+    self._textEditionChain = chain
+    return chain
+end
+
 --- Find the voiceover file for a quest phase in the active packs.
 --- Packs are tried in language order; within a pack, the speaking NPC's own
 --- file wins, then the shared file, then any other NPC's file for the quest.
+--- Each step tries this client's edition-tagged files first (GetTextEditionChain).
+--- The speaker's own voice beats the client's wording: an NPC's untagged file
+--- wins over a shared tagged one, because the shared file is another speaker
+--- (narrator or object). The data app tags every speaker of a phase together,
+--- so that mix only happens when a file is missing.
 ---@param questId number
 ---@param phase string  one of CLN.Utils.QuestPhases
 ---@param npcId number|string|nil  the NPC speaking, if known
@@ -221,11 +254,26 @@ function CLN:FindQuestVoiceover(questId, phase, npcId)
     local base = questId .. "_" .. phase
     local shared = base .. ".ogg"
     local own = (npcId and npcId ~= 0 and npcId ~= "") and (base .. "_" .. npcId .. ".ogg") or nil
+    local editions = self:GetTextEditionChain()
     for packName, packData in self:IterateVoiceoverPacks() do
         local index, variants = GetPackIndexes(packData)
         if index then
-            if own and index[own] then return own, packName end
+            if own then
+                for _, tag in ipairs(editions) do
+                    local ownTagged = base .. "_" .. npcId .. "_" .. tag .. ".ogg"
+                    if index[ownTagged] then return ownTagged, packName end
+                end
+                if index[own] then return own, packName end
+            end
+            for _, tag in ipairs(editions) do
+                local sharedTagged = base .. "_" .. tag .. ".ogg"
+                if index[sharedTagged] then return sharedTagged, packName end
+            end
             if index[shared] then return shared, packName end
+        end
+        for _, tag in ipairs(editions) do
+            local v = variants[base .. "_" .. tag]
+            if v then return v, packName end
         end
         if variants[base] then return variants[base], packName end
     end
